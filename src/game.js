@@ -1,0 +1,650 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { LEVELS } from './levels.js';
+import { VOICES, LINES } from './voices.js';
+import { rnd, std, MAT, water, waterU, makeFan, reseed } from './kit.js';
+
+const $ = (id) => document.getElementById(id);
+const RATES = { easy: 0.007, normal: 0.011, hard: 0.017 };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { $('menuNote').textContent = 'This computer or browser has 3D graphics (WebGL) turned off.'; throw e; }
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x07131a, 0.02);
+const camera = new THREE.PerspectiveCamera(75, 1, 0.08, 900);
+camera.rotation.order = 'YXZ';
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.5, 0.88));
+composer.addPass(new OutputPass());
+let quality = 'high';
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = quality === 'high' ? Math.min(devicePixelRatio, 1.5) : 0.8;
+  renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+  composer.setPixelRatio(pr); composer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+const hemi = new THREE.HemisphereLight(0xbdd6e6, 0x4a3220, 1.1);
+const moon = new THREE.DirectionalLight(0x9db8ff, 0);
+moon.position.set(-20, 30, -30);
+const lantern = new THREE.PointLight(0xffd9a0, 3, 12, 1.6);
+const pool = Array.from({ length: 8 }, () => { const l = new THREE.PointLight(0xffc27a, 20, 20, 1.6); scene.add(l); return l; });
+scene.add(hemi, moon, lantern, water, camera);
+
+/* ---------- people and the four-wheeler ---------- */
+const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+const cyl = (r1, r2, h, x, y, z, n = 18) => new THREE.CylinderGeometry(r1, r2, h, n).translate(x, y, z);
+const part = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
+const skin = std({ color: 0xc08a66 });
+const STYLES = { you: [0x2e3f52, 0x2a211c, 0x4a3a2a, 1], woman: [0x8c2f39, 0x5a1f28, 0x3a2418, 0.96], child: [0x3f7a5a, 0x39302a, 0x7a5a2a, 0.68], oldman: [0x5b5b60, 0x30302e, 0xd8d8d8, 0.96], crew: [0x1d2a44, 0x161c2b, 0xf0f0f0, 1.03], man: [0x7a5a34, 0x33281c, 0x2a1a10, 1] };
+function person(style) {
+  const [c, t, h, size] = STYLES[style], coat = std({ color: c }), legs = std({ color: t }), hair = std({ color: h });
+  const g = new THREE.Group(), limbs = [];
+  part(new THREE.CapsuleGeometry(0.22, 0.42, 6, 14), coat, 0, 1.12, 0, g);
+  part(new THREE.SphereGeometry(0.15, 20, 16), skin, 0, 1.63, 0, g);
+  part(new THREE.SphereGeometry(0.165, 18, 10, 0, 7, 0, 1.3), hair, 0, 1.66, 0.012, g);
+  for (const x of [-0.05, 0.05]) part(new THREE.SphereGeometry(0.018, 8, 6), MAT.dark, x, 1.63, -0.145, g);
+  if (style === 'woman') part(new THREE.CylinderGeometry(0.22, 0.4, 0.75, 16), coat, 0, 0.62, 0, g);
+  for (const [x, y, len, mat, hand, phase] of [[-0.3, 1.38, 0.55, coat, true, 1], [0.3, 1.38, 0.55, coat, true, -1], [-0.12, 0.82, 0.68, legs, false, -1], [0.12, 0.82, 0.68, legs, false, 1]]) {
+    const joint = new THREE.Group(); joint.position.set(x, y, 0); g.add(joint);
+    part(new THREE.CapsuleGeometry(hand ? 0.07 : 0.09, len - 0.1, 4, 10), mat, 0, -len / 2, 0, joint);
+    if (hand) part(new THREE.SphereGeometry(0.065, 10, 8), skin, 0, -len - 0.02, 0, joint);
+    else part(new THREE.BoxGeometry(0.16, 0.1, 0.27), MAT.dark, 0, -len - 0.08, -0.05, joint);
+    limbs.push({ joint, phase, leg: !hand });
+  }
+  g.scale.setScalar(size);
+  return { g, limbs, t: 0 };
+}
+function animate(p, dt, moving, sitting = false) {
+  p.t += moving ? dt * 9 : 0;
+  for (const l of p.limbs) l.joint.rotation.x = sitting ? (l.leg ? 1.4 : 0.7) : moving ? Math.sin(p.t) * 0.65 * l.phase : l.joint.rotation.x * 0.85;
+}
+const me = person('you'); scene.add(me.g);
+const lifebelt = new THREE.Group(); me.g.add(lifebelt);
+for (const z of [-0.2, 0.2]) part(new THREE.BoxGeometry(0.46, 0.38, 0.1), MAT.white, 0, 1.18, z, lifebelt);
+
+function makeQuad() {
+  const g = new THREE.Group(), wheels = [], red = std({ color: 0xa82a22, roughness: 0.35, metalness: 0.4 }), tyre = std({ color: 0x111111, roughness: 0.95 });
+  part(box(1.1, 0.3, 2.5, 0, 0, 0), red, 0, 0.62, 0.2, g);
+  part(box(0.8, 0.35, 0.7, 0, 0, 0), red, 0, 0.92, -0.75, g);
+  part(box(0.6, 0.16, 1.5, 0, 0, 0), MAT.dark, 0, 0.86, 0.6, g);
+  part(cyl(0.035, 0.035, 0.55, 0, 0, 0, 8), MAT.brass, 0, 1.2, -0.62, g).rotation.x = 0.35;
+  part(box(0.95, 0.06, 0.06, 0, 0, 0), MAT.dark, 0, 1.45, -0.52, g);
+  for (const x of [-0.24, 0.24]) part(new THREE.SphereGeometry(0.1, 10, 8), MAT.lamp, x, 0.95, -1.12, g);
+  for (const x of [-0.72, 0.72]) for (const z of [-0.8, 1.15]) {
+    const w = new THREE.Group(); w.position.set(x, 0.4, z); g.add(w); wheels.push(w);
+    part(new THREE.CylinderGeometry(0.4, 0.4, 0.34, 20).rotateZ(Math.PI / 2), tyre, 0, 0, 0, w);
+    part(new THREE.CylinderGeometry(0.18, 0.18, 0.36, 8).rotateZ(Math.PI / 2), MAT.brass, 0, 0, 0, w);
+    part(box(0.38, 0.08, 0.95, 0, 0, 0), red, x, 0.86, z, g);
+  }
+  return { g, wheels };
+}
+
+/* ---------- level building ---------- */
+let L, level = 0, world, solids, ramps, lamps, items, doors, people, fans, quad, ceiling, beacon, seats, trail;
+const P = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, warmth: 100, breath: 100, stamina: 100, key: false, belt: false, driving: false };
+const G = { state: 'menu', t: 0, water: -1, rate: RATES.normal, step: 0, saved: 0 };
+
+function floorAt(x, z) {
+  for (const s of L.stairs) if (x >= s.x && x <= s.x + s.w && z >= s.z && z <= s.z + s.d) return s.from + (s.to - s.from) * (s.z + s.d - z) / s.d;
+  for (const p of L.platforms) if (x >= p.x && x <= p.x + p.w && z >= p.z && z <= p.z + p.d) return p.h;
+  return 0;
+}
+// a solid only blocks someone whose feet are within its height range
+function solid(x, z, y, R = 0.35) {
+  if (x < R || z < R || x > L.w - R || z > L.d - R) return true;
+  for (const s of solids) if (!s.off && x > s.x - R && x < s.x + s.w + R && z > s.z - R && z < s.z + s.d + R && y > s.y0 - 1 && y < s.y1 - 0.2) return true;
+  return false;
+}
+const canStand = (x, z, fromY, R) => !solid(x, z, fromY, R) && Math.abs(floorAt(x, z) - fromY) <= 0.45;
+
+function buildLevel(n) {
+  level = n; L = LEVELS[n]; reseed();
+  if (world) { scene.remove(world); world.traverse((o) => o.geometry?.dispose()); }
+  world = new THREE.Group(); scene.add(world);
+  solids = []; lamps = []; items = []; doors = []; people = []; fans = []; quad = null; ceiling = null; seats = []; trail = [];
+  P.key = false; P.driving = false;
+  const batch = new Map();
+  const add = (mat, geo) => { (batch.get(mat) || batch.set(mat, []).get(mat)).push(geo); };
+  const block = (x, z, w, d, y0 = 0, y1 = 99) => { const s = { x, z, w, d, y0, y1 }; solids.push(s); return s; };
+  const wallMat = L.sky ? null : MAT[L.wall];
+  const slab = (mat, x, y, z, w, h, d) => {
+    // long surfaces are cut into panels so the painted textures keep their size
+    for (let i = 0; i < Math.ceil(w / 3); i++) for (let k = 0; k < Math.ceil(d / 3); k++) {
+      const sw = Math.min(3, w - i * 3), sd = Math.min(3, d - k * 3);
+      add(mat, box(sw, h, sd, x + i * 3 + sw / 2, y, z + k * 3 + sd / 2));
+    }
+  };
+
+  slab(MAT[L.floor], 0, -0.15, 0, L.w, 0.3, L.d);
+  if (!L.sky) {
+    for (const [x, z, w, d] of [[0, -0.5, L.w, 0.5], [0, L.d, L.w, 0.5], [-0.5, 0, 0.5, L.d], [L.w, 0, 0.5, L.d]]) slab(wallMat, x, L.h / 2, z, w, L.h, d);
+    ceiling = new THREE.Mesh(new THREE.PlaneGeometry(L.w, L.d).rotateX(Math.PI / 2), MAT.ceil);
+    ceiling.position.set(L.w / 2, L.h, L.d / 2); world.add(ceiling);
+    for (let x = 6; x < L.w; x += 8) add(MAT.dark, box(0.35, 0.3, L.d, x, L.h - 0.15, L.d / 2));
+  } else {
+    for (const [x, z, w, d] of [[0, 0, L.w, 0.1], [0, L.d - 0.1, L.w, 0.1], [0, 0, 0.1, L.d], [L.w - 0.1, 0, 0.1, L.d]]) {
+      for (const h of [0.55, 1.1]) add(MAT.rail, box(w, 0.08, d, x + w / 2, h, z + d / 2));
+      for (let i = 0; i <= Math.max(w, d); i += 2) add(MAT.rail, box(0.1, 1.1, 0.1, x + Math.min(i, w), 0.55, z + Math.min(i, d)));
+    }
+  }
+  for (const [x, z, w, d] of L.walls) { slab(wallMat, x, 1.7, z, w, 3.4, d); block(x, z, w, d, 0, 3.4); }
+
+  for (const s of L.stairs) {
+    const count = Math.ceil((s.to - s.from) / 0.2), run = s.d / count;
+    for (let i = 0; i < count; i++) {
+      const top = s.from + (i + 1) * (s.to - s.from) / count, z = s.z + s.d - (i + 1) * run;
+      add(MAT.wood, box(s.w, 0.25, run + 0.05, s.x + s.w / 2, top - 0.12, z + run / 2));
+      add(MAT.brass, box(s.w, 0.04, 0.07, s.x + s.w / 2, top + 0.01, z + run));
+    }
+    const len = Math.hypot(s.d, s.to - s.from), tilt = Math.atan2(s.to - s.from, s.d);
+    for (const x of [s.x + 0.08, s.x + s.w - 0.08]) {
+      add(MAT.brass, box(0.12, 0.12, len, 0, 0, 0).rotateX(tilt).translate(x, (s.from + s.to) / 2 + 1, s.z + s.d / 2));
+      for (let i = 0; i <= 6; i++) add(MAT.dark, box(0.08, 1, 0.08, x, s.from + (s.to - s.from) * i / 6 + 0.5, s.z + s.d - s.d * i / 6));
+    }
+  }
+  for (const p of L.platforms) {
+    slab(MAT[L.floor], p.x, p.h - 0.15, p.z, p.w, 0.3, p.d);
+    for (const x of [p.x + 0.2, p.x + p.w - 0.2]) for (const z of [p.z + 0.2, p.z + p.d - 0.2]) add(MAT.brass, cyl(0.14, 0.18, p.h, x, p.h / 2, z, 10));
+    // a handrail on every edge that drops away
+    for (const [ax, az, dx, dz, len, ox, oz] of [[p.x, p.z, 1, 0, p.w, 0, -0.3], [p.x, p.z + p.d, 1, 0, p.w, 0, 0.3], [p.x, p.z, 0, 1, p.d, -0.3, 0], [p.x + p.w, p.z, 0, 1, p.d, 0.3, 0]]) {
+      for (let i = 0; i < len; i += 1) {
+        const x = ax + dx * (i + 0.5), z = az + dz * (i + 0.5);
+        if (x + ox <= 0 || z + oz <= 0 || x + ox >= L.w || z + oz >= L.d || Math.abs(floorAt(x + ox, z + oz) - p.h) <= 0.6) continue;
+        add(MAT.brass, box(dx ? 1 : 0.09, 0.09, dz ? 1 : 0.09, x, p.h + 1.05, z));
+        add(MAT.dark, box(0.07, 1.05, 0.07, x, p.h + 0.52, z));
+      }
+    }
+  }
+
+  for (const [x, z] of L.crates) {
+    const y = floorAt(x, z);
+    add(MAT.crate, box(2, 1.4, 2, x, y + 0.7, z)); if (rnd() < 0.6) add(MAT.crate, box(1.2, 1, 1.2, x + 0.2, y + 1.9, z - 0.1));
+    block(x - 1, z - 1, 2, 2, y, y + 2.4);
+  }
+  for (const [x, z] of L.tables) {
+    const y = floorAt(x, z);
+    add(MAT.cloth, cyl(0.9, 1, 0.12, x, y + 0.9, z)); add(MAT.dark, cyl(0.1, 0.3, 0.85, x, y + 0.45, z));
+    add(MAT.lamp, new THREE.SphereGeometry(0.07, 8, 6).translate(x, y + 1.15, z));
+    block(x - 0.6, z - 0.6, 1.2, 1.2, y, y + 1.2);
+  }
+  for (const [x, z] of L.funnels || []) {
+    add(MAT.buff, cyl(2.2, 2.3, 10, x, 5, z, 32)); add(MAT.dark, cyl(2.23, 2.2, 2.6, x, 11.3, z, 32));
+    block(x - 1.8, z - 1.8, 3.6, 3.6);
+  }
+  for (const [x, z] of L.lamps) {
+    const base = floorAt(x, z), y = base + (L.sky ? 2.6 : 3.6);
+    if (L.sky) { add(MAT.dark, cyl(0.07, 0.1, 2.6, x, 1.3, z)); block(x - 0.1, z - 0.1, 0.2, 0.2); }
+    else add(MAT.dark, cyl(0.02, 0.02, L.h - y, x, (L.h + y) / 2, z, 6));
+    add(MAT.lamp, new THREE.SphereGeometry(0.2, 12, 8).translate(x, y, z)); lamps.push(new THREE.Vector3(x, y, z));
+  }
+  for (const [x, z] of L.fans) {
+    const onWall = z < 1 || z > L.d - 1, f = makeFan(onWall ? 0.8 : 1.1, 4, onWall);
+    f.root.position.set(x, onWall ? 3 : floorAt(x, z) + 4.3, z); if (z > L.d - 1) f.root.rotation.y = Math.PI;
+    if (!onWall) add(MAT.dark, cyl(0.02, 0.02, L.h - f.root.position.y, x, (L.h + f.root.position.y) / 2, z, 6));
+    world.add(f.root); fans.push(f);
+  }
+
+  for (const d of L.doors) {
+    const y = d.y || 0, g = new THREE.Group(), leaf = new THREE.Group();
+    g.position.set(d.x, y, d.z); g.add(leaf); world.add(g);
+    if (d.type === 'wood') { part(box(d.w, 3.2, 0.14, d.w / 2, 1.6, 0), MAT.wood, 0, 0, 0, leaf); for (const s of [-0.12, 0.12]) part(new THREE.SphereGeometry(0.09, 10, 8), MAT.brass, d.w - 0.35, 1.3, s, leaf); }
+    else { for (let i = 0; i <= d.w / 0.25; i++) part(cyl(0.04, 0.04, 3.2, i * 0.25, 1.6, 0, 6), MAT.brass, 0, 0, 0, leaf); for (const h of [0.3, 1.6, 3]) part(box(d.w, 0.1, 0.12, d.w / 2, h, 0), MAT.brass, 0, 0, 0, leaf); }
+    doors.push({ ...d, y, leaf, open: false, lift: 0, cx: d.x + d.w / 2, s: block(d.x, d.z - 0.3, d.w, 0.6, y, y + 3.4) });
+  }
+  for (const it of L.items) {
+    const y = floorAt(it.x, it.z), g = new THREE.Group(); g.position.set(it.x, y, it.z); world.add(g);
+    if (it.type === 'key') { part(new THREE.TorusGeometry(0.18, 0.05, 8, 20), MAT.go, 0, 1.35, 0, g); part(box(0.08, 0.45, 0.06, 0, 0, 0), MAT.go, 0, 0.95, 0, g); part(box(0.2, 0.08, 0.06, 0, 0, 0), MAT.go, 0.1, 0.8, 0, g); }
+    if (it.type === 'belt') part(new THREE.TorusGeometry(0.35, 0.13, 10, 24), MAT.white, 0, 1.1, 0, g);
+    if (it.type === 'blanket') for (let i = 0; i < 3; i++) part(box(0.8, 0.15, 0.55, 0, 0, 0), i % 2 ? MAT.cloth : MAT.red, 0, 0.9 + i * 0.16, 0, g);
+    let arm; if (it.type === 'lever') { part(box(0.6, 1, 0.5, 0, 0.5, 0), MAT.plate, 0, 0, 0, g); arm = part(box(0.12, 0.9, 0.12, 0, 0.45, 0), MAT.red, 0, 1, 0, g); arm.rotation.z = 0.7; }
+    items.push({ ...it, y, g, arm, used: false });
+  }
+  for (const s of L.people) {
+    const p = person(s.style), y = floorAt(s.x, s.z); p.g.position.set(s.x, y, s.z); world.add(p.g);
+    people.push({ ...s, p, y, state: 'waiting' });
+  }
+  if (L.quad) { const [x, z, yaw] = L.quad; quad = { ...makeQuad(), x, z, y: 0, yaw, v: 0 }; world.add(quad.g); placeQuad(); }
+  if (L.boat) {
+    const [x, z] = L.boat, s = new THREE.Shape(); s.moveTo(-4, 0); s.quadraticCurveTo(0, 2.4, 4, 0); s.quadraticCurveTo(0, -2.4, -4, 0);
+    add(MAT.white, new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.25 }).rotateX(-Math.PI / 2).translate(x, 0.45, z));
+    for (const dx of [-3.6, 3.6]) { add(MAT.dark, box(0.18, 4, 0.18, x + dx, 2, z - 1.6)); add(MAT.dark, box(0.18, 0.18, 1.8, x + dx, 4, z - 0.8)); }
+    block(x - 4, z - 1.3, 8, 2.6);
+  }
+  if (L.sky) {
+    add(MAT.dark, box(L.w, 14, L.d - 0.4, L.w / 2, -7.3, L.d / 2));
+    for (let x = 3; x < L.w - 3; x += 1.8) for (const y of [-2, -5]) if (rnd() < 0.6) add(MAT.lamp, box(0.35, 0.35, 0.05, x, y, L.d - 0.2));
+    const berg = new THREE.IcosahedronGeometry(16, 2), at = berg.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i); v.multiplyScalar(1 + Math.sin(v.x * 0.7) * Math.sin(v.y * 0.9 + 2) * Math.sin(v.z * 0.6) * 0.5); at.setXYZ(i, v.x, v.y, v.z); }
+    berg.computeVertexNormals(); part(berg, MAT.ice, -40, -6, -35, world).scale.set(1.3, 1.1, 0.9);
+    const stars = new Float32Array(2400 * 3);
+    for (let i = 0; i < 2400; i++) { const a = rnd() * 7, e = Math.asin(rnd()) * 0.98 + 0.03; stars.set([Math.cos(a) * Math.cos(e) * 400, Math.sin(e) * 400, Math.sin(a) * Math.cos(e) * 400], i * 3); }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+    world.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xcfe0ff, fog: false })));
+  }
+  for (const [mat, list] of batch) {
+    world.add(new THREE.Mesh(mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g))), mat)); list.forEach((g) => g.dispose());
+  }
+  beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 14, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0x35ffa0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  world.add(beacon);
+
+  [P.x, P.z, P.yaw] = L.start; P.y = floorAt(P.x, P.z); P.pitch = 0;
+  scene.background = new THREE.Color(L.sky ? 0x02060f : 0x0a1217);
+  scene.fog.color.copy(scene.background); scene.fog.density = L.sky ? 0.009 : 0.012;
+  hemi.intensity = L.sky ? 0.8 : 1.15; moon.intensity = L.sky ? 1.3 : 0; waterU.deck.value = L.sky ? 1 : 0;
+  G.step = 0; G.water = -1; $('deckName').textContent = L.name; showGoal();
+}
+
+/* ---------- objectives ---------- */
+const step = () => L.steps[G.step];
+function showGoal() {
+  const s = step(); if (!s) return;
+  let extra = '';
+  if (s.do === 'rescue') extra = ` · ${people.filter((p) => p.state === 'saved').length}/${s.ids.length} safe, ${seats.length}/2 aboard`;
+  $('goal').textContent = s.text + extra;
+}
+function goalSpot() {
+  const s = step(); if (!s) return null;
+  const at = (o) => o && { x: o.x, z: o.z, y: o.y ?? floorAt(o.x, o.z) };
+  if (s.do === 'item') return at(items.find((i) => i.type === s.id));
+  if (s.do === 'door') { const d = doors.find((i) => i.id === s.id); return { x: d.cx, z: d.z, y: d.y }; }
+  if (s.do === 'help') return at(people.find((p) => p.id === s.id));
+  if (s.do === 'drive') return at(quad);
+  if (s.do === 'rescue') {
+    const waiting = people.filter((p) => p.state === 'waiting');
+    if (seats.length === 2 || !waiting.length) return at(s);
+    waiting.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)); return at(waiting[0]);
+  }
+  return at(s);
+}
+function checkGoal() {
+  const s = step(); if (!s) return;
+  const near = Math.hypot(P.x - s.x, P.z - s.z) < s.r && Math.abs(P.y - floorAt(s.x ?? 0, s.z ?? 0)) < 0.6;
+  let done = false;
+  if (s.do === 'item') done = items.find((i) => i.type === s.id).used;
+  if (s.do === 'door') done = doors.find((d) => d.id === s.id).open;
+  if (s.do === 'help') done = people.find((p) => p.id === s.id).state === 'following';
+  if (s.do === 'drive') done = P.driving;
+  if (s.do === 'zone') done = near && people.filter((p) => p.state === 'following').every((p) => Math.hypot(p.p.g.position.x - P.x, p.p.g.position.z - P.z) < 6);
+  if (s.do === 'rescue') {
+    if (seats.length && near) {
+      for (const p of seats.splice(0)) { p.state = 'saved'; G.saved++; p.x = s.x - 2 + rnd() * 4; p.z = s.z - 2 + rnd() * 4; p.p.g.position.set(p.x, floorAt(p.x, p.z), p.z); }
+      tell('thanks'); tone(520, 0.4, 'sine', 0.2, 1040);
+    }
+    done = s.ids.every((id) => people.find((p) => p.id === id).state === 'saved');
+  }
+  showGoal();
+  if (!done) return;
+  G.step++; tone(440, 0.3, 'sine', 0.2, 880);
+  if (G.step < L.steps.length) { showGoal(); say(step().text, 4); return; }
+  G.saved += people.filter((p) => p.state === 'following').length;
+  if (level === LEVELS.length - 1) return end(true);
+  const carry = P.belt;
+  buildLevel(level + 1); P.belt = carry; P.warmth = Math.min(100, P.warmth + 40); P.breath = 100; arrive();
+}
+
+/* ---------- captions, sound and character voices ---------- */
+let msgT = 0, queue = [];
+const say = (text, s = 3) => { $('msg').textContent = text; msgT = s; };
+// the story and the controls arrive one caption at a time once the game is running
+const INTRO = [
+  ['15 April 1912. The ship has struck ice and the sea is coming in.', 4.5],
+  ['Move with W A S D. Look with the mouse. Hold Shift to run.', 5],
+  ['Follow the green light and the arrow to your next goal.', 4.5],
+  ['Press E to open and use things. Press C to change the camera.', 5],
+];
+const NOTES = [
+  null,
+  ['The cargo hold. People are hurt down here. Drive with W and S, steer with A and D.', 6],
+  ['The Grand Staircase. Climb before the water catches you.', 5],
+  ['The boat deck. Take everyone you can.', 5],
+];
+let ac, rush, hum, engine, engineGain, master, voice = null, waiting = null;
+const clips = {}, said = {};
+function initAudio() {
+  if (ac) { ac.resume(); return; }
+  try {
+    ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.5; master.connect(ac.destination);
+    const buf = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = buf.getChannelData(0);
+    let last = 0; for (let i = 0; i < d.length; i++) { last = (last + (Math.random() * 2 - 1) * 0.04) * 0.99; d[i] = last; }
+    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500;
+    rush = ac.createGain(); rush.gain.value = 0.15; src.connect(f).connect(rush).connect(master); src.start();
+    hum = ac.createGain(); hum.gain.value = 0;
+    for (const hz of [58, 117]) { const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = hz; o.connect(hum); o.start(); }
+    hum.connect(master);
+    engine = ac.createOscillator(); engine.type = 'sawtooth'; engine.frequency.value = 45; engineGain = ac.createGain(); engineGain.gain.value = 0;
+    const soft = ac.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 420; engine.connect(soft).connect(engineGain).connect(master); engine.start();
+    for (const [name, data] of Object.entries(VOICES)) {
+      const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
+      ac.decodeAudioData(bytes.buffer).then((b) => { clips[name] = b; if (waiting === name) speak(name); }).catch(() => {});
+    }
+  } catch { ac = null; }
+}
+function tone(freq, dur, type = 'sine', vol = 0.2, to = freq) {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur);
+}
+function speak(name, gap = 0) {
+  if (!ac || (gap && G.t - (said[name] ?? -1e9) < gap)) return;
+  if (!clips[name]) { waiting = name; return; }
+  waiting = null; said[name] = G.t;
+  try { voice?.stop(); } catch {}
+  voice = ac.createBufferSource(); voice.buffer = clips[name]; voice.connect(master); voice.start();
+}
+const tell = (name, s = 4) => { say(`“${LINES[name]}”`, s); speak(name); };
+function arrive() { queue = level === 0 ? INTRO.slice() : [NOTES[level]]; msgT = 0; }
+
+/* ---------- using things ---------- */
+const PEOPLE_NAMES = { mary: 'Mary', tom: 'Tom' };
+function target() {
+  if (P.driving) {
+    const p = people.find((q) => q.state === 'waiting' && Math.hypot(q.x - P.x, q.z - P.z) < 3.2 && Math.abs(q.y - P.y) < 1);
+    return p ? { kind: 'seat', o: p, x: p.x, z: p.z, y: p.y, name: 'Injured passenger', act: seats.length < 2 ? 'Take aboard' : 'No seat free' }
+      : { kind: 'off', x: P.x, z: P.z, y: P.y, name: 'Four-wheeler', act: 'Get off', quiet: true };
+  }
+  const all = [];
+  for (const i of items) if (!i.used) all.push({ kind: 'item', o: i, x: i.x, z: i.z, y: i.y, name: { key: 'Crew key', belt: 'Lifebelt', blanket: 'Blanket', lever: 'Lever' }[i.type], act: { key: 'Take', belt: 'Wear', blanket: 'Wrap up', lever: 'Pull' }[i.type] });
+  for (const d of doors) if (d.type === 'wood' || (!d.open && d.id === 'gate')) all.push({ kind: 'door', o: d, x: d.cx, z: d.z, y: d.y, name: d.type === 'wood' ? 'Door' : 'Gate', act: d.open ? 'Close' : d.type === 'gate' && !P.key ? 'Locked' : d.type === 'gate' ? 'Unlock' : 'Open' });
+  for (const p of people) if (p.follow && p.state === 'waiting') all.push({ kind: 'help', o: p, x: p.x, z: p.z, y: p.y, name: PEOPLE_NAMES[p.id], act: 'Help up' });
+  if (quad) all.push({ kind: 'on', x: quad.x, z: quad.z, y: quad.y, name: 'Four-wheeler', act: 'Drive' });
+  if (step()?.do === 'board') all.push({ kind: 'board', x: L.boat[0], z: L.boat[1] + 1.5, y: 0, name: 'Lifeboat', act: 'Board' });
+  const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+  let best = null, score = 3.6;
+  for (const t of all) {
+    const dx = t.x - P.x, dz = t.z - P.z, d = Math.hypot(dx, dz);
+    if (d < score && Math.abs(t.y - P.y) < 1.2 && (d < 2 || (dx * fx + dz * fz) / d > 0.3)) { score = d; best = t; }
+  }
+  return best;
+}
+let walkView = 0;
+function interact() {
+  const t = target(); if (!t || G.state !== 'play') return;
+  const o = t.o;
+  if (t.kind === 'door') {
+    if (o.type === 'gate' && !P.key) { tell('locked'); return tone(90, 0.15, 'square', 0.2); }
+    if (o.open && Math.hypot(o.cx - P.x, o.z - P.z) < 1.6) return say('Step back from the doorway to close it.', 2);
+    o.open = !o.open; o.s.off = o.open; if (o.open) o.dir = P.z > o.z ? 1 : -1;
+    tone(190, 0.45, 'sawtooth', 0.07, 75); tone(70, 0.2, 'triangle', 0.3, 45);
+  }
+  if (t.kind === 'item') {
+    o.used = true; tone(520, 0.35, 'sine', 0.2, 1040);
+    if (o.type !== 'lever') o.g.visible = false;
+    if (o.type === 'key') { P.key = true; say('You have the crew key.'); }
+    if (o.type === 'belt') { P.belt = true; say('Lifebelt on. You float and lose heat more slowly.', 4); }
+    if (o.type === 'blanket') { P.warmth = Math.min(100, P.warmth + 45); say('Warmer.'); }
+    if (o.type === 'lever') { o.arm.rotation.z = -0.7; for (const d of doors) if (d.id === 'hatch') { d.open = true; d.s.off = true; } tell('lever'); tone(70, 1.6, 'sawtooth', 0.3, 45); }
+  }
+  if (t.kind === 'help') { o.state = 'following'; tell(o.id); }
+  if (t.kind === 'seat') {
+    if (seats.length >= 2) return say('Both seats are full. Drive to the green light.');
+    o.state = 'aboard'; seats.push(o); tell(o.style === 'child' ? 'seatchild' : o.style === 'woman' ? 'seatwoman' : 'seatman');
+  }
+  if (t.kind === 'on') { P.driving = true; P.x = quad.x; P.z = quad.z; P.yaw = quad.yaw; quad.v = 0; walkView = view; if (view === 0) setView(1); say('W and S drive. A and D steer. E gets off when nobody needs picking up.', 5); }
+  if (t.kind === 'off') {
+    for (const a of [Math.PI / 2, -Math.PI / 2, Math.PI, 0]) {
+      const x = quad.x - Math.sin(quad.yaw + a) * 1.7, z = quad.z - Math.cos(quad.yaw + a) * 1.7;
+      if (canStand(x, z, quad.y)) { P.driving = false; P.x = x; P.z = z; quad.v = 0; setView(walkView); return; }
+    }
+    say('No room to get off here.');
+  }
+  if (t.kind === 'board') { G.step++; end(true); }
+}
+
+/* ---------- camera ---------- */
+const VIEWS = ['First person', 'Third person', 'Front view', 'Top view'];
+let view = 0, camDist = 0, eye = 1.65;
+function setView(v) { view = v; $('viewName').textContent = VIEWS[v]; }
+function cycleView() { setView((view + 1) % 4); say(VIEWS[view], 1.5); }
+function placeCamera(dt) {
+  const seat = P.driving ? 0.35 : 0, head = P.y + eye + seat;
+  me.g.visible = view !== 0;
+  lantern.position.set(P.x, head + 0.4, P.z);
+  camera.rotation.set(P.pitch, P.yaw, Math.sin(G.t * 0.7) * 0.006);
+  const roof = view === 3;
+  if (ceiling) ceiling.visible = !roof;
+  if (view === 0) return camera.position.set(P.x, head, P.z);
+  if (view === 3) { camera.position.set(P.x, P.y + 16, P.z + 6); camera.rotation.set(-Math.atan2(15, 6), 0, 0); return; }
+  const way = view === 1 ? 1 : -1, pitch = clamp(P.pitch * way - 0.25, -0.8, 0.45);
+  const yaw = view === 1 ? P.yaw : P.yaw + Math.PI;
+  const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  const far = P.driving ? 5.5 : 3.8;
+  let d = 0.2;
+  while (d < far && !solid(P.x + dir.x * (d + 0.3), P.z + dir.z * (d + 0.3), P.y, 0.1)) d += 0.1;
+  camDist += (d - camDist) * (d < camDist ? 1 : Math.min(1, dt * 6));
+  const x = P.x + dir.x * camDist, z = P.z + dir.z * camDist;
+  camera.position.set(x, Math.max(G.water + 0.2, floorAt(x, z) + 0.6, Math.min(L.sky ? head + 4 : L.h - 0.4, head + dir.y * camDist)), z);
+  camera.lookAt(P.x, head - 0.1, P.z);
+}
+function placeQuad() {
+  const fx = -Math.sin(quad.yaw), fz = -Math.cos(quad.yaw);
+  quad.g.position.set(quad.x, quad.y, quad.z); quad.g.rotation.order = 'YXZ'; quad.g.rotation.y = quad.yaw;
+  quad.g.rotation.x = Math.atan2(floorAt(quad.x + fx, quad.z + fz) - floorAt(quad.x - fx, quad.z - fz), 2);
+}
+
+/* ---------- input ---------- */
+const keys = {};
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (G.state === 'play' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
+  if (!e.repeat && e.code === 'KeyE') interact();
+  if (!e.repeat && e.code === 'KeyC' && G.state === 'play') cycleView();
+  if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape')) { if (G.state === 'play') pause(); else if (G.state === 'pause' && e.code === 'KeyP') resume(); }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Space' && G.state === 'play') e.preventDefault(); });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (G.state === 'play') pause(); });
+let held = false, wasLocked = false;
+const lock = () => { try { $('view').requestPointerLock()?.catch?.(() => {}); } catch {} };
+$('view').addEventListener('mousedown', () => { held = true; if (G.state === 'play' && !document.pointerLockElement) lock(); });
+addEventListener('mouseup', () => (held = false));
+addEventListener('mousemove', (e) => { if (G.state === 'play' && (document.pointerLockElement || held)) { P.yaw -= e.movementX * 0.0024; P.pitch = clamp(P.pitch - e.movementY * 0.0024, -1.3, 1.3); } });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) wasLocked = true; else if (wasLocked && G.state === 'play') { wasLocked = false; pause(); } });
+
+/* ---------- game flow ---------- */
+function screen(id) { for (const s of ['menu', 'paused', 'over']) $(s).hidden = s !== id; $('hud').hidden = id === 'menu'; }
+function begin(n) {
+  initAudio(); resize();
+  for (const k in said) delete said[k];
+  Object.assign(P, { warmth: 100, breath: 100, stamina: 100, belt: false });
+  Object.assign(G, { state: 'play', t: n ? G.t : 0, saved: n ? G.savedAtStart : 0, rate: RATES[$('difficulty').value] });
+  buildLevel(n); setView(view); screen(null); lock(); arrive();
+}
+function pause() { G.state = 'pause'; ac?.suspend(); screen('paused'); document.exitPointerLock?.(); }
+function resume() { G.state = 'play'; screen(null); ac?.resume(); lock(); }
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function end(won, why) {
+  G.state = 'over'; document.exitPointerLock?.();
+  if (engineGain) engineGain.gain.value = 0;
+  $('overTitle').textContent = won ? 'You escaped' : 'Lost with the ship';
+  $('overText').textContent = won ? `Your lifeboat is away after ${clock(G.t)}. You saved ${G.saved} ${G.saved === 1 ? 'person' : 'people'}.` : `${why} You had saved ${G.saved}.`;
+  $('retry').hidden = won;
+  screen('over'); speak(won ? 'won' : 'lost');
+}
+
+/* ---------- the map ---------- */
+const map = $('map').getContext('2d');
+function drawMap(spot) {
+  const k = Math.min(200 / L.w, 128 / L.d), ox = (200 - L.w * k) / 2, oz = (128 - L.d * k) / 2;
+  const rect = (c, x, z, w, d) => { map.fillStyle = c; map.fillRect(ox + x * k, oz + z * k, Math.max(1, w * k), Math.max(1, d * k)); };
+  const dot = (c, x, z, r = 2.5) => { map.fillStyle = c; map.beginPath(); map.arc(ox + x * k, oz + z * k, r, 0, 7); map.fill(); };
+  map.clearRect(0, 0, 200, 128); rect('#12252d', 0, 0, L.w, L.d);
+  for (const p of L.platforms) rect('#1f4350', p.x, p.z, p.w, p.d);
+  for (const s of L.stairs) for (let z = 0; z < s.d; z += 1.6) rect('#4a7f8f', s.x, s.z + z, s.w, 0.7);
+  for (const s of solids) if (!s.off) rect('#8a7450', s.x, s.z, s.w, s.d);
+  for (const p of people) if (p.state === 'waiting') dot('#ff8d7a', p.x, p.z);
+  if (quad && !P.driving) dot('#e04a3a', quad.x, quad.z, 3.5);
+  if (spot) { map.strokeStyle = '#4ee39a'; map.lineWidth = 2; map.beginPath(); map.arc(ox + spot.x * k, oz + spot.z * k, 5 + Math.sin(G.t * 5), 0, 7); map.stroke(); }
+  map.save(); map.translate(ox + P.x * k, oz + P.z * k); map.rotate(-P.yaw);
+  map.fillStyle = '#fff'; map.beginPath(); map.moveTo(0, -6); map.lineTo(4, 4); map.lineTo(-4, 4); map.fill(); map.restore();
+}
+
+/* ---------- play ---------- */
+let creak = 8, beat = 0, stepT = 0;
+const spotV = new THREE.Vector3();
+function update(dt) {
+  G.t += dt; G.water += G.rate * dt;
+  if (!P.driving) P.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2.2 * dt;
+  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const s = (keys.KeyD || (P.driving && keys.ArrowRight) ? 1 : 0) - (keys.KeyA || (P.driving && keys.ArrowLeft) ? 1 : 0);
+  let depth = G.water - P.y, moving = false, run = false;
+  if (P.driving) {
+    const stalled = depth > 0.8;
+    quad.v += ((stalled ? 0 : f * (f > 0 ? 9.5 : 4)) - quad.v) * Math.min(1, dt * 2.5);
+    const turn = -s * 1.9 * dt * clamp(quad.v / 3, -1, 1);
+    quad.yaw += turn; P.yaw += turn;
+    const x = quad.x - Math.sin(quad.yaw) * quad.v * dt, z = quad.z - Math.cos(quad.yaw) * quad.v * dt;
+    if (canStand(x, z, quad.y, 0.95)) { quad.x = x; quad.z = z; } else if (canStand(x, quad.z, quad.y, 0.95)) quad.x = x; else if (canStand(quad.x, z, quad.y, 0.95)) quad.z = z; else quad.v *= -0.2;
+    quad.y = floorAt(quad.x, quad.z); P.x = quad.x; P.z = quad.z;
+    placeQuad(); for (const w of quad.wheels) w.rotation.x -= quad.v * dt / 0.4;
+    if (stalled) say('The engine is flooded. Get off and climb.', 1);
+  } else {
+    moving = !!(f || s);
+    run = moving && (keys.ShiftLeft || keys.ShiftRight) && P.stamina > 1;
+    const wade = depth > 1.1 ? (P.belt ? 0.75 : 0.55) : depth > 0.35 ? 0.75 : 1;
+    const sp = (run ? 7 : 4.2) * wade * dt / (Math.hypot(f, s) || 1);
+    const dx = (-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * sp, dz = (-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * sp;
+    if (canStand(P.x + dx, P.z, P.y)) P.x += dx;
+    if (canStand(P.x, P.z + dz, floorAt(P.x, P.z))) P.z += dz;
+    stepT -= dt;
+    if (moving && stepT < 0) { stepT = run ? 0.3 : 0.45; tone(depth > 0.1 ? 320 : 95, 0.09, depth > 0.1 ? 'sine' : 'triangle', 0.08, depth > 0.1 ? 90 : 60); }
+  }
+  P.stamina = clamp(P.stamina + (run ? -18 : 14) * dt, 0, 100);
+  P.y = floorAt(P.x, P.z); depth = G.water - P.y;
+
+  let want = 1.65 + (moving ? Math.sin(G.t * (run ? 13 : 9)) * 0.04 : 0);
+  if (depth > 1.35 && !P.driving) want = Math.min(3.2, Math.max(want, P.belt ? depth + 0.28 : keys.Space && P.stamina > 0 ? depth + 0.15 : 0));
+  if (keys.Space && depth > 1.35 && !P.belt) P.stamina = Math.max(0, P.stamina - 30 * dt);
+  eye += (want - eye) * Math.min(1, dt * 8);
+  const under = depth > eye;
+  P.breath = clamp(P.breath + (under ? -9 : 30) * dt, 0, 100);
+  P.warmth -= (depth > 0.2 ? Math.min(depth, 1.6) * (P.belt ? 0.8 : 1.5) : 0) * dt;
+
+  me.g.position.set(P.x, P.driving ? P.y + 0.12 : P.y + Math.max(0, eye - 1.65), P.z);
+  me.g.rotation.y = P.driving ? quad.yaw : P.yaw; lifebelt.visible = P.belt;
+  animate(me, dt, moving, P.driving);
+  seats.forEach((p, i) => {
+    const back = 0.55 + i * 0.6;
+    p.x = quad.x + Math.sin(quad.yaw) * back; p.z = quad.z + Math.cos(quad.yaw) * back; p.y = quad.y;
+    p.p.g.position.set(p.x, quad.y + 0.15 + back * Math.sin(-quad.g.rotation.x), p.z); p.p.g.rotation.y = quad.yaw; animate(p.p, dt, false, true);
+  });
+  // followers walk in your footsteps
+  const last = trail[trail.length - 1];
+  if (!last || Math.hypot(P.x - last.x, P.z - last.z) > 0.4) { trail.push({ x: P.x, z: P.z }); if (trail.length > 600) trail.shift(); }
+  people.filter((p) => p.state === 'following').forEach((p, i) => {
+    const g = p.p.g, gap = Math.hypot(P.x - g.position.x, P.z - g.position.z);
+    let walking = false;
+    if (gap > 1.6 + i) {
+      // head for the oldest footstep within reach, skipping ones already passed
+      p.next ??= 0;
+      while (p.next < trail.length - 1 && Math.hypot(trail[p.next].x - g.position.x, trail[p.next].z - g.position.z) < 0.5) p.next++;
+      const q = trail[p.next], dx = q.x - g.position.x, dz = q.z - g.position.z, d = Math.hypot(dx, dz) || 1, m = Math.min(d, (gap > 5 ? 8 : 4.6) * dt);
+      g.position.x += dx / d * m; g.position.z += dz / d * m; g.rotation.y = Math.atan2(-dx, -dz); walking = true;
+    }
+    p.x = g.position.x; p.z = g.position.z; p.y = floorAt(p.x, p.z);
+    g.position.y = Math.max(p.y, G.water - 1.3); animate(p.p, dt, walking);
+  });
+  for (const p of people) if (p.state === 'waiting' || p.state === 'saved') {
+    const g = p.p.g; g.position.y = Math.max(p.y ?? 0, floorAt(p.x, p.z), G.water - 1.3);
+    g.rotation.y = Math.atan2(g.position.x - P.x, g.position.z - P.z);
+    if (p.state === 'waiting') p.p.limbs[0].joint.rotation.z = -2.6 + Math.sin(G.t * 6) * 0.35;
+  }
+  for (const p of people) if (p.state !== 'waiting') p.p.limbs[0].joint.rotation.z = 0;
+
+  placeCamera(dt);
+  $('under').style.opacity = camera.position.y < G.water ? 1 : 0;
+  for (const d of doors) {
+    const goal = d.open ? 1 : 0; if (d.lift === goal) continue;
+    d.lift = d.open ? Math.min(1, d.lift + dt * 1.8) : Math.max(0, d.lift - dt * 1.8);
+    d.leaf.rotation.y = (d.dir || 1) * (1 - (1 - d.lift) ** 3) * 1.65;
+  }
+  for (const i of items) if (!i.used && i.type !== 'lever') { i.g.rotation.y += dt * 1.4; i.g.position.y = Math.max(i.y, Math.min(G.water - 0.8, i.y + 1.4)) + Math.sin(G.t * 2) * 0.05; }
+  let fanNear = 0;
+  for (const fan of fans) {
+    const wet = G.water > fan.root.position.y - 0.6;
+    if (wet) fan.speed *= 1 - dt; else fanNear = Math.max(fanNear, 1 - Math.hypot(fan.root.position.x - P.x, fan.root.position.z - P.z) / 7);
+    fan.rotor.rotation.z += fan.speed * dt;
+    fan.root.visible = view !== 3 || fan.root.position.y < P.y + 3.5;
+  }
+  if (hum) { hum.gain.value = fanNear * 0.04; engineGain.gain.value = P.driving && depth < 0.8 ? 0.12 : 0; engine.frequency.value = 42 + Math.abs(quad?.v || 0) * 9; }
+
+  const near = lamps.slice().sort((a, b) => a.distanceToSquared(camera.position) - b.distanceToSquared(camera.position));
+  const flicker = !L.sky && G.t > 40 && Math.sin(G.t * 3.1) * Math.sin(G.t * 7.7) > 0.85 ? 0.4 : 1;
+  pool.forEach((l, i) => { l.intensity = near[i] ? 20 * flicker : 0; if (near[i]) l.position.copy(near[i]); });
+
+  if ((creak -= dt) < 0) { creak = 7 + Math.random() * 9; tone(60 + Math.random() * 40, 1.8, 'sawtooth', 0.06, 35); }
+  if ((P.warmth < 30 || P.breath < 40) && (beat -= dt) < 0) { beat = 0.8; tone(55, 0.15, 'sine', 0.5, 35); }
+  if (rush) rush.gain.value = under ? 1.2 : 0.12 + clamp(depth / 2, 0, 1) * 0.6;
+
+  // goal marker: a column of light, plus an arrow and distance on screen
+  const spot = goalSpot(), el = $('guide');
+  beacon.visible = !!spot; el.hidden = !spot;
+  if (spot) {
+    beacon.position.set(spot.x, spot.y + 7, spot.z);
+    const dx = spot.x - P.x, dz = spot.z - P.z;
+    $('arrow').style.transform = `rotate(${Math.atan2(dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw), -dx * Math.sin(P.yaw) - dz * Math.cos(P.yaw))}rad)`;
+    $('dist').textContent = Math.round(Math.hypot(dx, dz)) + ' m' + (spot.y - P.y > 1 ? ' · upstairs' : '');
+  }
+  const t = target(), use = $('use');
+  if (t && !t.quiet) spotV.set(t.x, t.y + 1.45, t.z).project(camera);
+  use.hidden = !t || t.quiet || spotV.z > 1;
+  if (!use.hidden) {
+    use.style.left = clamp((spotV.x + 1) * 50, 12, 88) + '%'; use.style.top = clamp((1 - spotV.y) * 50, 24, 76) + '%';
+    $('useName').textContent = t.name; $('useAct').textContent = t.act;
+  }
+  $('prompt').textContent = depth > 1.35 && !P.belt ? 'Hold Space to tread water' : '';
+
+  if (depth > 0.15) speak('water', 1e9);
+  if (under && P.breath < 45) speak('air', 20);
+  if (level === 0 && G.t > 30 && people[0].state === 'waiting') speak('follow', 1e9);
+  if (level === 3 && G.t > 0) speak('women', 1e9);
+  if ((msgT -= dt) < 0) { const next = queue.shift(); if (next) say(...next); else $('msg').textContent = ''; }
+  for (const k of ['warmth', 'breath', 'stamina']) $(k).style.width = Math.max(0, P[k]) + '%';
+  $('time').textContent = clock(G.t);
+  $('waterInfo').textContent = depth < 0 ? `Water ${(-depth).toFixed(1)} m below you` : `Water around you: ${depth.toFixed(1)} m`;
+  drawMap(spot);
+  const before = level;
+  checkGoal();
+  if (level !== before) G.savedAtStart = G.saved;
+  if (G.state === 'play') {
+    if (P.warmth <= 0) end(false, 'The freezing water took your strength.');
+    else if (P.breath <= 0) end(false, 'You ran out of air.');
+  }
+}
+
+let prev = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  if (G.state === 'play') update(dt);
+  if (G.state === 'menu') { camera.position.set(14 + Math.sin(now / 5000) * 3, 6, 24); camera.rotation.set(-0.16, -1.45 + Math.sin(now / 9000) * 0.4, 0); }
+  waterU.time.value = now / 1000; water.position.y = G.water;
+  if (quality === 'high') composer.render(); else renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+$('play').onclick = () => { view = 0; G.savedAtStart = 0; begin(0); };
+$('again').onclick = $('restart').onclick = $('play').onclick;
+$('retry').onclick = () => begin(level);
+$('resume').onclick = resume;
+$('quality').onchange = (e) => { quality = e.target.value; resize(); };
+resize(); buildLevel(3); G.water = -7; me.g.visible = false; beacon.visible = false;
+lamps.forEach((l, i) => pool[i]?.position.copy(l)); screen('menu');
+requestAnimationFrame(frame);
+// F11 switches full screen inside the Windows app
+addEventListener('keydown', async (e) => {
+  const win = window.__TAURI__?.window.getCurrentWindow();
+  if (!win || e.code !== 'F11') return;
+  e.preventDefault();
+  win.setFullscreen(!(await win.isFullscreen()));
+});

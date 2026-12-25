@@ -1,0 +1,33 @@
+# Partner Center text
+
+**Product type:** MSIX app. **Category:** Games > Action & adventure. **Price:** your choice.
+
+**Short description**
+Escape the sinking Titanic. Climb, drive and rescue your way to the last lifeboat.
+
+**Description**
+The ship has struck ice and the sea is coming in. Start below in third class and fight your way up to the boat deck before the cold takes you.
+
+Find the crew key, climb the Grand Staircase, drive a four-wheeler through the cargo hold and carry the injured to safety. Every deck floods as you play, so keep moving.
+
+- Four decks to escape, each with its own goals
+- Rescue passengers on foot or by four-wheeler
+- Four camera views: press C to switch
+- Spoken characters and swinging doors
+- Easy, Normal and Hard difficulty
+- Plays offline, no ads, no account
+
+**Product features**
+Survival adventure / Rescue missions / Drivable four-wheeler / Four camera views / Offline play
+
+**Keywords**
+titanic, survival, escape, ship, rescue, adventure, simulator
+
+**Minimum requirements**
+Windows 10 version 1809 or later, x64, keyboard and mouse, graphics with WebGL 2 support.
+
+**Notes for certification**
+No sign-in needed. Click "Start escape". WASD to move, mouse to look, E to interact, C to change camera, F11 full screen, P to pause. Character voices are computer generated.
+
+**Age rating questionnaire**
+Answer truthfully: a game with a disaster theme, people in danger and drowning, no blood, no weapons, no purchases, no online interaction.

@@ -1,0 +1,17 @@
+{
+  "name": "titanic-escape-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ui": "node build.mjs",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@fontsource/cinzel": "^6.0.0",
+    "@fontsource/jost": "^6.0.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}

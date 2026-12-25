@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Titanic Escape Simulator",
+  "version": "1.0.0",
+  "identifier": "com.pinchezmedia254.titanicescape",
+  "build": { "frontendDist": "../ui", "beforeBuildCommand": "npm run ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "Titanic Escape Simulator", "width": 1280, "height": 720, "minWidth": 900, "minHeight": 560, "maximized": true }],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}

@@ -1,0 +1,33 @@
+name: Windows MSIX
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths: ['src/**', 'src-tauri/**', 'store/**', 'build.mjs', 'package.json', '.github/workflows/windows-msix.yml']
+permissions:
+  contents: read
+jobs:
+  build-msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - run: npm ci --include=dev
+      - run: npx tauri build --no-bundle
+      - name: Package MSIX
+        shell: pwsh
+        run: ./store/build-msix.ps1
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY: ${{ vars.MSIX_PUBLISHER_DISPLAY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TitanicEscapeSimulator-msix
+          path: out/*.msix
+          if-no-files-found: error
