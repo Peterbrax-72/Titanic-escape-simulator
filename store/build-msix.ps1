@@ -2,12 +2,14 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
-foreach ($v in 'MSIX_IDENTITY_NAME', 'MSIX_PUBLISHER') {
-  if (-not [Environment]::GetEnvironmentVariable($v)) {
-    throw "Repository variable $v is not set (Settings > Secrets and variables > Actions > Variables). Copy it from Partner Center > Product identity."
-  }
-}
-$display = if ($env:MSIX_PUBLISHER_DISPLAY) { $env:MSIX_PUBLISHER_DISPLAY } else { 'Pinchezmedia254' }
+# Store identity from Partner Center > Product identity (public values, they ship inside the package).
+# A repository variable with the same name overrides any of them.
+function Pick($value, $default) { if ($value) { $value } else { $default } }
+$name = Pick $env:MSIX_IDENTITY_NAME 'Pinchezmedia254.Titanicescapesurvival'
+$publisher = Pick $env:MSIX_PUBLISHER 'CN=7C4B5718-ABC5-44CF-90A7-C6509421DA7E'
+$display = Pick $env:MSIX_PUBLISHER_DISPLAY 'Pinchezmedia254'
+# must be exactly a name reserved in Partner Center
+$title = Pick $env:MSIX_DISPLAY_NAME 'Titanic Escape Simulator'
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version + '.0'
 $exe = "$root/src-tauri/target/release/titanic-escape.exe"
 if (-not (Test-Path $exe)) { throw "Missing $exe. Run: npx tauri build --no-bundle" }
@@ -20,9 +22,10 @@ Copy-Item "$root/store/assets/*.png" "$stage/Assets"
 
 $esc = { param($s) [System.Security.SecurityElement]::Escape($s) }
 (Get-Content "$root/store/AppxManifest.xml" -Raw).
-  Replace('__NAME__', (& $esc $env:MSIX_IDENTITY_NAME.Trim())).
+  Replace('__TITLE__', (& $esc $title.Trim())).
+  Replace('__NAME__', (& $esc $name.Trim())).
   Replace('__PUBLISHER_DISPLAY__', (& $esc $display.Trim())).
-  Replace('__PUBLISHER__', (& $esc $env:MSIX_PUBLISHER.Trim())).
+  Replace('__PUBLISHER__', (& $esc $publisher.Trim())).
   Replace('__VERSION__', $version) | Set-Content "$stage/AppxManifest.xml" -Encoding utf8
 
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" |

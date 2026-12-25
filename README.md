@@ -3,10 +3,9 @@
 ## Build the MSIX
 1. In Partner Center, create a new product (MSIX app) and reserve the name **Titanic Escape Simulator**.
 2. Create a GitHub repository and push this folder to it.
-3. Repository Settings > Secrets and variables > Actions > **Variables**, add (copy from Partner Center > Product identity):
-   - `MSIX_IDENTITY_NAME` = Package/Identity/Name
-   - `MSIX_PUBLISHER` = Package/Identity/Publisher (starts with `CN=`)
-   - `MSIX_PUBLISHER_DISPLAY` = Publisher display name
+3. The Store identity is already filled in (`store/build-msix.ps1`). If the reserved name is not
+   "Titanic Escape Simulator", add a repository variable `MSIX_DISPLAY_NAME` with the exact reserved name
+   (Settings > Secrets and variables > Actions > Variables).
 4. Actions > **Windows MSIX** > Run workflow. Download the artifact and unzip it.
 5. Upload the `.msix` (not the zip) in Partner Center. It is unsigned on purpose; Microsoft signs it.
 
