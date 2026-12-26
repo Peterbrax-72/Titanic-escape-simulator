@@ -1,7 +1,7 @@
 // Positions are in metres. x runs left to right, z runs from the far end (0) to the near end.
 // walls: [x, z, width, depth]  stairs: rise from `from` to `to` going toward dir  platforms: raised floors
 export const LEVELS = [
-{ name: 'E Deck · Third Class', floor: 'wood', wall: 'third', w: 44, d: 34, h: 7, start: [6, 30, 0],
+{ name: 'E Deck · Third Class', floor: 'wood', wall: 'third', w: 44, d: 34, h: 7, start: [6, 30, 0], bike: [8.5, 27.5, 0],
   walls: [[0, 15, 19, 0.6], [25, 15, 19, 0.6], [12, 24, 0.6, 10], [30, 22, 14, 0.6]],
   stairs: [{ x: 18, z: 4, w: 8, d: 9, dir: 'n', from: 0, to: 3.6 }],
   platforms: [{ x: 14, z: 0, w: 16, d: 4, h: 3.6 }],
@@ -34,7 +34,7 @@ export const LEVELS = [
     { do: 'drive', text: 'Get on the four-wheeler' },
     { do: 'rescue', ids: ['a', 'b', 'c'], x: 53, z: 4, r: 5, text: 'Drive the injured up the loading ramp (two seats)' },
   ] },
-{ name: 'Grand Staircase', floor: 'carpet', wall: 'saloon', w: 42, d: 40, h: 12, start: [21, 37, 0],
+{ name: 'Grand Staircase', floor: 'carpet', wall: 'saloon', w: 42, d: 40, h: 12, start: [21, 37, 0], bike: [24.5, 35, 0],
   walls: [[0, 28, 9, 0.6], [12, 28, 0.6, 12]],
   stairs: [{ x: 16, z: 16, w: 10, d: 11, dir: 'n', from: 0, to: 4 }, { x: 34, z: 10, w: 6, d: 11, dir: 'n', from: 4, to: 8 }],
   platforms: [{ x: 0, z: 10, w: 34, d: 6, h: 4 }, { x: 34, z: 21, w: 8, d: 5, h: 4 }, { x: 26, z: 16, w: 8, d: 10, h: 4 }, { x: 30, z: 0, w: 12, d: 10, h: 8 }],

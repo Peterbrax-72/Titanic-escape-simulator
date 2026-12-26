@@ -12,7 +12,8 @@ Find the crew key, climb the Grand Staircase, drive a four-wheeler through the c
 
 - Four decks to escape, each with its own goals
 - Rescue passengers on foot or by four-wheeler
-- Jump over debris and send loose cargo flying
+- Ride a motorbike across the big halls
+- Jump over guard rails and debris, and send loose cargo flying
 - Four camera views: press C to switch
 - Spoken characters and swinging doors
 - Easy, Normal and Hard difficulty
@@ -22,7 +23,7 @@ Find the crew key, climb the Grand Staircase, drive a four-wheeler through the c
 Survival adventure / Rescue missions / Drivable four-wheeler / Four camera views / Offline play
 
 **Keywords**
-titanic, survival, escape, ship, rescue, adventure, simulator
+titanic, survival, escape, ship, rescue, adventure, survival game
 
 **Minimum requirements**
 Windows 10 version 1809 or later, x64, keyboard and mouse, graphics with WebGL 2 support.

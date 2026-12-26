@@ -50,7 +50,7 @@ def art(w, h, title=False):
     if title:
         d = ImageDraw.Draw(im)
         px = int(min(w * .072, h * .085))
-        for i, line in enumerate(('TITANIC', 'ESCAPE SIMULATOR')):
+        for i, line in enumerate(('TITANIC', 'ESCAPE SURVIVAL')):
             f = font(px * 2 if i == 0 else px)
             d.text((w / 2, h * .08 + i * px * 1.9), line, font=f, fill=BRASS, anchor='ma', stroke_width=max(1, px // 18), stroke_fill=HULL)
     return im

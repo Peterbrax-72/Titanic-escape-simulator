@@ -13,7 +13,7 @@ def edit(path, pattern, count):
     p.write_bytes(text.encode())
 
 edit('package.json', r'("version": ")[\d.]+', 1)
-edit('package-lock.json', r'("name": "titanic-escape-simulator",\s+"version": ")[\d.]+', 2)
+edit('package-lock.json', r'("name": "titanic-escape-survival",\s+"version": ")[\d.]+', 2)
 edit('src-tauri/tauri.conf.json', r'("version": ")[\d.]+', 1)
 edit('src-tauri/Cargo.toml', r'(?m)^(version = ")[\d.]+', 1)
 edit('src-tauri/Cargo.lock', r'(name = "titanic-escape"\nversion = ")[\d.]+', 1)
