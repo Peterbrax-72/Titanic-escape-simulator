@@ -6,11 +6,13 @@
 Escape the sinking Titanic. Climb, drive and rescue your way to the last lifeboat.
 
 **Description**
-The ship has struck ice and the sea is coming in. Start below in third class and fight your way up to the boat deck before the cold takes you.
+The ship has struck ice and the sea is coming in. Start below in third class and fight your way up to the boat deck, then steer your lifeboat through the ice to an island.
 
 Find the crew key, climb the Grand Staircase, drive a four-wheeler through the cargo hold and carry the injured to safety. Every deck floods as you play, so keep moving.
 
-- Four decks to escape, each with its own goals
+- Five decks to escape, then a lifeboat voyage to an island
+- Lifts, escalators and a deck full of cabins to search
+- Passengers who help themselves, lose heart or get rude
 - Rescue passengers on foot or by four-wheeler
 - Ride a motorbike across the big halls
 - Jump over guard rails and debris, and send loose cargo flying
