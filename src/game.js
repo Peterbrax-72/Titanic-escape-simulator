@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { LEVELS } from './levels.js';
-import { VOICES, LINES } from './voices.js';
+import { VOICES, LINES, WHO } from './voices.js';
 import { rnd, std, MAT, water, waterU, makeFan, reseed } from './kit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -61,29 +61,65 @@ const skin = std({ color: 0xc08a66 });
 const STYLES = { you: [0x2e3f52, 0x2a211c, 0x4a3a2a, 1], woman: [0x8c2f39, 0x5a1f28, 0x3a2418, 0.96], child: [0x3f7a5a, 0x39302a, 0x7a5a2a, 0.68], oldman: [0x5b5b60, 0x30302e, 0xd8d8d8, 0.96], crew: [0x1d2a44, 0x161c2b, 0xf0f0f0, 1.03], man: [0x7a5a34, 0x33281c, 0x2a1a10, 1] };
 function person(style) {
   const [c, t, h, size] = STYLES[style], coat = std({ color: c }), legs = std({ color: t }), hair = std({ color: h });
-  const g = new THREE.Group(), limbs = [];
-  part(new THREE.CapsuleGeometry(0.22, 0.42, 6, 14), coat, 0, 1.12, 0, g);
-  part(new THREE.SphereGeometry(0.15, 20, 16), skin, 0, 1.63, 0, g);
-  part(new THREE.SphereGeometry(0.165, 18, 10, 0, 7, 0, 1.3), hair, 0, 1.66, 0.012, g);
-  for (const x of [-0.05, 0.05]) part(new THREE.SphereGeometry(0.018, 8, 6), MAT.dark, x, 1.63, -0.145, g);
-  if (style === 'woman') part(new THREE.CylinderGeometry(0.22, 0.4, 0.75, 16), coat, 0, 0.62, 0, g);
-  for (const [x, y, len, mat, hand, phase] of [[-0.3, 1.38, 0.55, coat, true, 1], [0.3, 1.38, 0.55, coat, true, -1], [-0.12, 0.82, 0.68, legs, false, -1], [0.12, 0.82, 0.68, legs, false, 1]]) {
-    const joint = new THREE.Group(); joint.position.set(x, y, 0); g.add(joint);
-    part(new THREE.CapsuleGeometry(hand ? 0.07 : 0.09, len - 0.1, 4, 10), mat, 0, -len / 2, 0, joint);
-    if (hand) part(new THREE.SphereGeometry(0.065, 10, 8), skin, 0, -len - 0.02, 0, joint);
-    else part(new THREE.BoxGeometry(0.16, 0.1, 0.27), MAT.dark, 0, -len - 0.08, -0.05, joint);
-    limbs.push({ joint, phase, leg: !hand });
+  const g = new THREE.Group(), torso = new THREE.Group(), limbs = [];
+  torso.position.y = 0.82; g.add(torso);
+  part(new THREE.CapsuleGeometry(0.22, 0.42, 6, 14), coat, 0, 0.3, 0, torso);
+  part(new THREE.SphereGeometry(0.15, 20, 16), skin, 0, 0.81, 0, torso);
+  part(new THREE.SphereGeometry(0.165, 18, 10, 0, 7, 0, 1.3), hair, 0, 0.84, 0.012, torso);
+  for (const x of [-0.05, 0.05]) part(new THREE.SphereGeometry(0.018, 8, 6), MAT.dark, x, 0.81, -0.145, torso);
+  if (style === 'woman') part(new THREE.CylinderGeometry(0.22, 0.38, 0.55, 16), coat, 0, 0.72, 0, g);
+  for (const [x, y, len, mat, arm, phase] of [[-0.3, 0.56, 0.28, coat, true, 1], [0.3, 0.56, 0.28, coat, true, -1], [-0.13, 0.82, 0.37, legs, false, -1], [0.13, 0.82, 0.37, legs, false, 1]]) {
+    const joint = new THREE.Group(), knee = new THREE.Group(); joint.position.set(x, y, 0); knee.position.y = -len; (arm ? torso : g).add(joint); joint.add(knee);
+    const r = arm ? 0.07 : 0.095;
+    part(new THREE.CapsuleGeometry(r, len - 0.04, 4, 10), mat, 0, -len / 2, 0, joint);
+    part(new THREE.CapsuleGeometry(r * 0.9, len - 0.06, 4, 10), mat, 0, -len / 2, 0, knee);
+    if (arm) part(new THREE.SphereGeometry(0.065, 10, 8), skin, 0, -len - 0.02, 0, knee);
+    else part(new THREE.BoxGeometry(0.16, 0.1, 0.27), MAT.dark, 0, -len - 0.02, -0.06, knee);
+    limbs.push({ joint, knee, len, x, phase, leg: !arm });
   }
   g.scale.setScalar(size);
-  return { g, limbs, t: 0 };
+  return { g, torso, limbs, t: 0 };
 }
 function animate(p, dt, moving, sitting = false) {
   p.t += moving ? dt * 9 : 0;
-  for (const l of p.limbs) l.joint.rotation.x = sitting ? (l.leg ? 1.4 : 0.7) : moving ? Math.sin(p.t) * 0.65 * l.phase : l.joint.rotation.x * 0.85;
+  p.torso.rotation.set(0, 0, 0);
+  for (const l of p.limbs) {
+    l.joint.position.x = l.x;
+    let a = l.joint.rotation.x * 0.85, b = l.knee.rotation.x * 0.85;
+    if (sitting) { a = l.leg ? 1.4 : 0.5; b = l.leg ? -1.4 : 0.7; }
+    else if (moving) { a = Math.sin(p.t) * (l.leg ? 0.65 : 0.5) * l.phase; b = l.leg ? -Math.max(0, Math.cos(p.t) * l.phase) * 1.1 : 0.4; }
+    l.joint.rotation.set(a, 0, 0); l.knee.rotation.set(b, 0, 0);
+  }
+}
+// two-bone reach: bends a limb so its end lands on the target, with the elbow or knee toward the pole
+const DOWN = new THREE.Vector3(0, -1, 0);
+function reach(l, target, pole) {
+  const dir = target.clone().sub(l.joint.position), len = clamp(dir.length(), 0.05, l.len * 2 - 0.002); dir.normalize();
+  const cos = len / (2 * l.len), bend = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+  const upper = dir.clone().multiplyScalar(cos).addScaledVector(bend, Math.sqrt(1 - cos * cos));
+  const lower = dir.clone().multiplyScalar(len).addScaledVector(upper, -l.len).normalize();
+  l.joint.quaternion.setFromUnitVectors(DOWN, upper);
+  l.knee.quaternion.copy(l.joint.quaternion).invert().multiply(new THREE.Quaternion().setFromUnitVectors(DOWN, lower));
+}
+// seats the rider on the vehicle with hands on the grips and feet on the pegs
+function ride(p, v) {
+  const { at, grip, peg, lean } = v.seat, g = p.g;
+  v.g.updateMatrixWorld(true);
+  g.position.set(0, at[0], at[1]).applyMatrix4(v.body.matrixWorld);
+  v.body.getWorldQuaternion(g.quaternion);
+  p.torso.rotation.set(-lean, 0, 0);
+  const back = p.torso.quaternion.clone().invert();
+  for (const l of p.limbs) {
+    const side = Math.sign(l.x);
+    if (l.leg) {
+      l.joint.position.x = side * 0.2;
+      reach(l, new THREE.Vector3(side * peg[0], peg[1] - at[0], peg[2] - at[1]), new THREE.Vector3(side * 0.7, 0.4, -1));
+    } else reach(l, new THREE.Vector3(side * grip[0], grip[1] - at[0], grip[2] - at[1]).sub(p.torso.position).applyQuaternion(back), new THREE.Vector3(side, -0.6, 0.3));
+  }
 }
 const me = person('you'); scene.add(me.g);
 me.g.rotation.order = 'YXZ';
-const lifebelt = new THREE.Group(); me.g.add(lifebelt);
+const lifebelt = new THREE.Group(); me.torso.add(lifebelt); lifebelt.position.y = -0.82;
 for (const z of [-0.2, 0.2]) part(new THREE.BoxGeometry(0.46, 0.38, 0.1), MAT.white, 0, 1.18, z, lifebelt);
 me.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 
@@ -107,7 +143,8 @@ function makeQuad() {
   part(new THREE.CapsuleGeometry(0.34, 0.45, 6, 16).rotateX(Math.PI / 2).scale(1.25, 0.6, 1), red, 0, 0.9, -0.72, body);
   part(new THREE.CapsuleGeometry(0.2, 1.1, 4, 12).rotateX(Math.PI / 2).scale(1.4, 0.6, 1), MAT.dark, 0, 0.88, 0.6, body);
   part(cyl(0.035, 0.035, 0.55, 0, 0, 0, 8), MAT.brass, 0, 1.2, -0.62, body).rotation.x = 0.35;
-  part(box(0.95, 0.06, 0.06, 0, 0, 0), MAT.dark, 0, 1.45, -0.52, body);
+  part(box(0.95, 0.06, 0.06, 0, 0, 0), MAT.dark, 0, 1.38, -0.46, body);
+  for (const x of [-0.5, 0.5]) part(box(0.3, 0.05, 0.34, 0, 0, 0), MAT.plate, x, 0.45, -0.1, body);
   for (const x of [-0.24, 0.24]) { part(new THREE.SphereGeometry(0.1, 12, 10), MAT.lamp, x, 0.95, -1.14, body); part(box(0.14, 0.08, 0.05, 0, 0, 0), MAT.red, x, 0.7, 1.43, body); }
   for (const z of [-1.2, 1.5]) part(box(1.1, 0.07, 0.07, 0, 0, 0), MAT.rail, 0, 0.55, z, body);
   for (const x of [-0.72, 0.72]) for (const z of [-0.8, 1.15]) {
@@ -132,7 +169,8 @@ function makeBike() {
   part(new THREE.CapsuleGeometry(0.13, 0.75, 4, 12).rotateX(Math.PI / 2).scale(1.4, 0.7, 1), MAT.dark, 0, 0.88, 0.45, body);
   part(box(0.3, 0.3, 0.55, 0, 0, 0), MAT.plate, 0, 0.55, 0, body);
   part(cyl(0.05, 0.05, 1.0, 0, 0, 0, 8), MAT.rail, 0.2, 0.42, 0.4, body).rotation.x = Math.PI / 2;
-  part(box(0.8, 0.06, 0.06, 0, 0, 0), MAT.dark, 0, 1.3, -0.58, body);
+  part(box(0.8, 0.06, 0.06, 0, 0, 0), MAT.dark, 0, 1.3, -0.5, body);
+  for (const x of [-0.27, 0.27]) part(box(0.2, 0.05, 0.14, 0, 0, 0), MAT.dark, x, 0.4, -0.12, body);
   part(new THREE.SphereGeometry(0.13, 14, 10), MAT.lamp, 0, 1.08, -0.82, body);
   part(box(0.14, 0.08, 0.05, 0, 0, 0), MAT.red, 0, 0.82, 1.02, body);
   for (const z of [-0.85, 0.8]) {
@@ -241,6 +279,107 @@ function moveNpcs(dt) {
     g.position.set(n.x, Math.max(n.y - (sitting ? 0.55 : 0), G.water - 1.3) + n.fall * 0.2, n.z);
     animate(n.p, dt, walking, sitting);
     if (sitting) g.rotation.x = 0.22;
+  }
+}
+// is there a straight walk from a to b?
+function clearLine(ax, az, bx, bz) {
+  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.3);
+  let y = floorAt(ax, az);
+  for (let i = 1; i <= n; i++) {
+    const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n;
+    if (!canStand(x, z, y, 0.25)) return false;
+    y = floorAt(x, z);
+  }
+  return true;
+}
+// breadth-first route on a half-metre grid; companions can open cabin doors, so those do not count
+function route(ax, az, bx, bz) {
+  const S = 0.6, shut = doors.filter((d) => d.type === 'wood' && !d.open), seen = new Map(), start = [Math.round(ax / S), Math.round(az / S)];
+  shut.forEach((d) => (d.s.off = true));
+  const queue = [start]; seen.set(start.join(), null);
+  let end = null;
+  for (let h = 0; h < queue.length && h < 7000 && !end; h++) {
+    const c = queue[h], y = floorAt(c[0] * S, c[1] * S);
+    if (Math.hypot(c[0] * S - bx, c[1] * S - bz) < 0.9) { end = c; break; }
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const n = [c[0] + dx, c[1] + dz], key = n.join();
+      if (seen.has(key) || !canStand(n[0] * S, n[1] * S, y, 0.25)) continue;
+      seen.set(key, c); queue.push(n);
+    }
+  }
+  shut.forEach((d) => (d.s.off = false));
+  if (!end) return null;
+  const path = [];
+  for (let c = end; c; c = seen.get(c.join())) path.unshift([c[0] * S, c[1] * S]);
+  return path.slice(1);
+}
+function walk(p, tx, tz, speed, dt) {
+  const g = p.p.g;
+  p.think = (p.think || 0) - dt;
+  if (p.think <= 0) { p.think = 0.5 + rnd() * 0.3; p.path = clearLine(p.x, p.z, tx, tz) ? [[tx, tz]] : route(p.x, p.z, tx, tz); p.lost = p.path ? 0 : (p.lost || 0) + 1; }
+  if (!p.path?.length) return false;
+  const [x, z] = p.path[0], dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+  if (d < 0.3) { p.path.shift(); return true; }
+  const m = Math.min(d, speed * dt);
+  p.x += dx / d * m; p.z += dz / d * m; p.y = floorAt(p.x, p.z); g.rotation.y = Math.atan2(-dx, -dz);
+  for (const door of doors) if (door.type === 'wood' && !door.open && Math.hypot(door.cx - p.x, door.cz - p.z) < 1.6) { door.open = true; door.s.off = true; door.dir = (door.axis === 'z' ? p.x < door.cx : p.z > door.cz) ? 1 : -1; tone(190, 0.4, 'sawtooth', 0.05, 75); }
+  return true;
+}
+const STRONG = ['man', 'woman', 'oldman'];
+function rouse(n) {
+  npcs.splice(npcs.indexOf(n), 1);
+  people.push(Object.assign(n, { id: 'extra' + people.length, follow: true, state: 'following' }));
+  speak('roused');
+}
+function comeHere(p) {
+  // put them just behind you when they cannot find a way
+  for (const a of [0, 0.8, -0.8, 1.6, -1.6, 3.14]) {
+    const x = P.x + Math.sin(P.yaw + a) * 1.5, z = P.z + Math.cos(P.yaw + a) * 1.5;
+    if (canStand(x, z, floorAt(P.x, P.z), 0.3)) { p.x = x; p.z = z; p.y = floorAt(x, z); p.path = null; p.lost = 0; return; }
+  }
+}
+function whistle() {
+  G.called = 9;
+  for (const k of [0, 0.22]) setTimeout(() => tone(2100, 0.18, 'square', 0.12, 2600), k * 1000);
+  speak('call');
+  const mine = people.filter((p) => p.state === 'following');
+  for (const p of mine) { p.task = null; p.think = 0; if (Math.hypot(p.x - P.x, p.z - P.z) > 16) comeHere(p); }
+  if (mine.length) speak('coming'); else say('Nobody is with you yet.', 2);
+}
+function companions(dt) {
+  G.called = Math.max(0, (G.called || 0) - dt);
+  let place = 0;
+  for (const p of people) {
+    if (p.state !== 'following' || p.down) continue;
+    const g = p.p.g, gap = Math.hypot(P.x - p.x, P.z - p.z);
+    if (P.driving && quad.bike && (p.riding || (gap < 3.5 && !people.some((q) => q.riding)))) {
+      p.riding = true; p.task = null; p.x = quad.x + Math.sin(quad.yaw) * 0.75; p.z = quad.z + Math.cos(quad.yaw) * 0.75; p.y = quad.y;
+      g.position.set(p.x, quad.y + 0.16, p.z); g.rotation.y = quad.yaw; animate(p.p, dt, false, true); continue;
+    }
+    if (p.riding) { p.riding = false; comeHere(p); }
+    // grown-ups go and fetch others who are close by
+    if (!p.task && !G.called && STRONG.includes(p.style)) {
+      const free = [...people.filter((q) => q.follow && q.state === 'waiting'), ...npcs.filter((n) => n.state === 'gaveup')]
+        .filter((q) => Math.hypot(q.x - P.x, q.z - P.z) < 26 && Math.abs(q.y - p.y) < 1 && !people.some((h) => h.task === q));
+      free.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      if (free[0]) { p.task = free[0]; p.think = 0; p.lost = 0; speak('helper', 12); }
+    }
+    let walking = false;
+    const t = p.task;
+    if (t) {
+      if (t.state === 'following' || p.lost > 2) p.task = null;
+      else if (Math.hypot(t.x - p.x, t.z - p.z) < 1.4) {
+        p.task = null;
+        if (npcs.includes(t)) rouse(t); else { t.state = 'following'; speak(t.id); }
+      } else walking = walk(p, t.x, t.z, 4.6, dt);
+    } else {
+      const want = 1.6 + place++ * 0.7;
+      if (gap > want) walking = walk(p, P.x, P.z, gap > 6 ? 7.5 : 4.6, dt);
+      // stranded by a jump, a lift or a ride: catch up
+      if (p.lost > 3 || gap > 30) comeHere(p);
+    }
+    g.position.set(p.x, Math.max(floorAt(p.x, p.z), G.water - 1.3), p.z);
+    animate(p.p, dt, walking);
   }
 }
 function moveDebris(dt) {
@@ -431,7 +570,7 @@ function buildLevel(n) {
   }
   if (L.quad || L.bike || L.boatStart) {
     const bike = !L.quad && !L.boatStart, sail = !!L.boatStart, [x, z, yaw] = L.boatStart || L.quad || L.bike;
-    quad = { ...(sail ? makeBoat() : bike ? makeBike() : makeQuad()), bike, boat: sail, name: sail ? 'Lifeboat' : bike ? 'Motorbike' : 'Four-wheeler', top: bike ? 12 : 10,
+    quad = { ...(sail ? makeBoat() : bike ? makeBike() : makeQuad()), bike, boat: sail, seat: bike ? { at: [0.16, 0.22], grip: [0.34, 1.3, -0.5], peg: [0.28, 0.48, -0.12], lean: 0.5 } : { at: [0.17, 0.3], grip: [0.42, 1.38, -0.46], peg: [0.48, 0.53, -0.1], lean: 0.45 }, name: sail ? 'Lifeboat' : bike ? 'Motorbike' : 'Four-wheeler', top: bike ? 12 : 10,
       hull: sail ? [[0, 1.6], [2.2, 1], [-1.8, 1.4]] : bike ? [[0, 0.5], [0.7, 0.4], [-0.7, 0.4]] : [[0, 0.8], [0.85, 0.65], [-0.95, 0.65]], x, z, y: 0, yaw, v: 0, angle: 0, shake: 0 };
     world.add(quad.g); placeQuad();
   }
@@ -467,7 +606,7 @@ function buildLevel(n) {
   scene.background = new THREE.Color(L.sky ? 0x02060f : 0x0a1217);
   scene.fog.color.copy(scene.background); scene.fog.density = L.sky ? 0.009 : 0.012;
   hemi.intensity = L.sky ? 0.6 : 0.75; moon.intensity = L.sky ? 1.3 : 0; waterU.deck.value = L.sky ? 1 : 0;
-  G.step = 0; G.water = L.sea ? -0.05 : -1; $('deckName').textContent = L.name; showGoal();
+  G.step = 0; G.called = 0; G.water = L.sea ? -0.05 : -1; $('deckName').textContent = L.name; showGoal();
 }
 
 /* ---------- objectives ---------- */
@@ -515,6 +654,7 @@ function checkGoal() {
     done = s.ids.every((id) => people.find((p) => p.id === id).state === 'saved');
   }
   showGoal();
+  if (!done && s.do === 'zone' && near && G.t - (said.wait ?? -9) > 6) { said.wait = G.t; say('Some are still behind. Press Q to whistle them over.'); }
   if (!done) return;
   G.step++; tone(440, 0.3, 'sine', 0.2, 880);
   if (G.step < L.steps.length) { showGoal(); say(step().text, 4); return; }
@@ -525,7 +665,7 @@ function nextLevel() {
   if (level === LEVELS.length - 1) return end(true);
   G.savedAtStart = G.saved;
   const carry = P.belt;
-  buildLevel(level + 1); P.belt = carry; P.warmth = Math.min(100, P.warmth + 40); P.breath = 100; arrive();
+  hush(); buildLevel(level + 1); P.belt = carry; P.warmth = Math.min(100, P.warmth + 40); P.breath = 100; arrive();
 }
 
 /* ---------- captions, sound and character voices ---------- */
@@ -537,7 +677,8 @@ const INTRO = [
   ['Move with W A S D. Look with the mouse. Shift runs. Space jumps, even over guard rails.', 5],
   ['Follow the green light and the arrow to your next goal.', 4.5],
   ['Press E at the motorbike to ride it. It saves the long walk.', 4.5],
-  ['Press E to open and use things. Press C to change the camera.', 5],
+  ['E opens doors, boards vehicles and helps people. Keys and floats are picked up as you walk over them.', 6],
+  ['Press Q to whistle everyone to you. Press C to change the camera.', 5],
 ];
 const NOTES = [
   null,
@@ -565,7 +706,7 @@ function initAudio() {
     const soft = ac.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 420; engine.connect(soft).connect(engineGain).connect(master); engine.start();
     for (const [name, data] of Object.entries(VOICES)) {
       const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
-      ac.decodeAudioData(bytes.buffer).then((b) => { clips[name] = b; if (waiting === name) speak(name); }).catch(() => {});
+      ac.decodeAudioData(bytes.buffer).then((b) => { clips[name] = b; }).catch(() => {});
     }
   } catch { ac = null; }
 }
@@ -576,14 +717,31 @@ function tone(freq, dur, type = 'sine', vol = 0.2, to = freq) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(master); o.start(t); o.stop(t + dur);
 }
-function speak(name, gap = 0) {
-  if (!ac || (gap && G.t - (said[name] ?? -1e9) < gap)) return;
-  if (!clips[name]) { waiting = name; return; }
-  waiting = null; said[name] = G.t;
-  try { voice?.stop(); } catch {}
-  voice = ac.createBufferSource(); voice.buffer = clips[name]; voice.connect(master); voice.start();
+let chat = [], talking = false, chatTimer = 0;
+function pump() {
+  if (talking || !chat.length) return;
+  const name = chat.shift(), clip = clips[name];
+  talking = true;
+  say(`${WHO[name]}: “${LINES[name]}”`, clip ? clip.duration + 1.2 : 3);
+  const done = () => { talking = false; chatTimer = setTimeout(pump, 220); };
+  if (!ac || !clip) { chatTimer = setTimeout(done, 2600); return; }
+  voice = ac.createBufferSource(); voice.buffer = clip; voice.connect(master); voice.onended = done; voice.start();
 }
-const tell = (name, s = 4) => { say(`“${LINES[name]}”`, s); speak(name); };
+function hush() {
+  chat = []; talking = false; clearTimeout(chatTimer);
+  if (voice) { voice.onended = null; try { voice.stop(); } catch {} voice = null; }
+}
+// your replies come on their own after someone speaks to you
+const REPLY = { locked: 'yLocked', mary: 'yMary', tom: 'yTom', follow: 'yFollow', seatman: 'ySeat', seatwoman: 'ySeat', seatchild: 'ySeat', ouch: 'ySorry', busy: 'yBusy', gaveup: 'yGaveup', rude1: 'yRude1', rude2: 'yRude2', rude3: 'yRude3', ann: 'yCabin', rose: 'yCabin', kofi: 'yCabin', land: 'yLand' };
+function speak(name, gap = 0) {
+  if (gap && G.t - (said[name] ?? -1e9) < gap) return;
+  // never queue up a long backlog of chatter
+  if (chat.length > 3) return;
+  said[name] = G.t; chat.push(name);
+  if (REPLY[name]) chat.push(REPLY[name]);
+  pump();
+}
+const tell = (name) => speak(name);
 function arrive() { queue = level === 0 ? INTRO.slice() : [NOTES[level]]; msgT = 0; }
 
 /* ---------- using things ---------- */
@@ -597,7 +755,7 @@ function target() {
       : quad.boat ? null : { kind: 'off', x: P.x, z: P.z, y: P.y, name: quad.name, act: 'Get off', quiet: true };
   }
   const all = [];
-  for (const i of items) if (!i.used) all.push({ kind: 'item', o: i, x: i.x, z: i.z, y: i.y, name: { key: 'Crew key', belt: 'Lifebelt', blanket: 'Blanket', lever: 'Lever' }[i.type], act: { key: 'Take', belt: 'Wear', blanket: 'Wrap up', lever: 'Pull' }[i.type] });
+  for (const i of items) if (!i.used && i.type === 'lever') all.push({ kind: 'item', o: i, x: i.x, z: i.z, y: i.y, name: { key: 'Crew key', belt: 'Lifebelt', blanket: 'Blanket', lever: 'Lever' }[i.type], act: { key: 'Take', belt: 'Wear', blanket: 'Wrap up', lever: 'Pull' }[i.type] });
   for (const d of doors) if (d.type === 'wood' || (!d.open && d.id === 'gate')) all.push({ kind: 'door', o: d, x: d.cx, z: d.cz, y: d.y, name: d.type === 'wood' ? 'Door' : 'Gate', act: d.open ? 'Close' : d.type === 'gate' && !P.key ? 'Locked' : d.type === 'gate' ? 'Unlock' : 'Open' });
   for (const p of people) if (p.follow && p.state === 'waiting') all.push({ kind: 'help', o: p, x: p.x, z: p.z, y: p.y, name: PEOPLE_NAMES[p.id], act: 'Help up' });
   for (const n of npcs) if (n.state === 'gaveup' && !n.down) all.push({ kind: 'rouse', o: n, x: n.x, z: n.z, y: n.y, name: 'Sitting passenger', act: 'Encourage' });
@@ -613,10 +771,18 @@ function target() {
   return best;
 }
 let walkView = 0;
+function take(o) {
+    o.used = true; tone(520, 0.35, 'sine', 0.2, 1040);
+    if (o.type !== 'lever') o.g.visible = false;
+    if (o.type === 'key') { P.key = true; say('You have the crew key.'); }
+    if (o.type === 'belt') { P.belt = true; say('Lifebelt on. You float and lose heat more slowly.', 4); }
+    if (o.type === 'blanket') { P.warmth = Math.min(100, P.warmth + 45); say('Warmer.'); }
+    if (o.type === 'lever') { o.arm.rotation.z = -0.7; for (const d of doors) if (d.id === 'hatch') { d.open = true; d.s.off = true; } tell('lever'); tone(70, 1.6, 'sawtooth', 0.3, 45); }
+  }
 function interact() {
   const t = target(); if (!t || G.state !== 'play') return;
   const o = t.o;
-  if (t.kind === 'rouse') { o.state = 'roused'; tell('roused'); }
+  if (t.kind === 'rouse') rouse(o);
   if (t.kind === 'lift') {
     const inside = P.x >= o.x && P.x <= o.x + o.w && P.z >= o.z && P.z <= o.z + o.d;
     // a caller brings the lift to their own floor, a rider sends it to the other one
@@ -633,14 +799,7 @@ function interact() {
     o.open = !o.open; o.s.off = o.open; if (o.open) o.dir = (o.axis === 'z' ? P.x < o.cx : P.z > o.cz) ? 1 : -1;
     tone(190, 0.45, 'sawtooth', 0.07, 75); tone(70, 0.2, 'triangle', 0.3, 45);
   }
-  if (t.kind === 'item') {
-    o.used = true; tone(520, 0.35, 'sine', 0.2, 1040);
-    if (o.type !== 'lever') o.g.visible = false;
-    if (o.type === 'key') { P.key = true; say('You have the crew key.'); }
-    if (o.type === 'belt') { P.belt = true; say('Lifebelt on. You float and lose heat more slowly.', 4); }
-    if (o.type === 'blanket') { P.warmth = Math.min(100, P.warmth + 45); say('Warmer.'); }
-    if (o.type === 'lever') { o.arm.rotation.z = -0.7; for (const d of doors) if (d.id === 'hatch') { d.open = true; d.s.off = true; } tell('lever'); tone(70, 1.6, 'sawtooth', 0.3, 45); }
-  }
+  if (t.kind === 'item') take(o);
   if (t.kind === 'help') { o.state = 'following'; tell(o.id); }
   if (t.kind === 'seat') {
     if (seats.length >= 2) return say('Both seats are full. Drive to the green light.');
@@ -694,6 +853,7 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (G.state === 'play' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
   if (!e.repeat && e.code === 'KeyE') interact();
+  if (!e.repeat && e.code === 'KeyQ' && G.state === 'play') whistle();
   if (!e.repeat && e.code === 'KeyC' && G.state === 'play') cycleView();
   if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape')) { if (G.state === 'play') pause(); else if (G.state === 'pause' && e.code === 'KeyP') resume(); }
 });
@@ -711,6 +871,7 @@ function screen(id) { for (const s of ['menu', 'paused', 'over']) $(s).hidden = 
 function begin(n) {
   initAudio(); resize();
   for (const k in said) delete said[k];
+  hush();
   Object.assign(P, { warmth: 100, breath: 100, stamina: 100, belt: false });
   Object.assign(G, { bumps: 0, state: 'play', t: n ? G.t : 0, saved: n ? G.savedAtStart : 0, rate: RATES[$('difficulty').value] });
   buildLevel(n); setView(view); screen(null); lock(); arrive();
@@ -721,6 +882,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 function end(won, why) {
   G.state = 'over'; document.exitPointerLock?.();
   if (engineGain) engineGain.gain.value = 0;
+  hush();
   $('overTitle').textContent = won ? 'Successful escape' : 'Lost with the ship';
   $('overText').textContent = won ? `You reached the island after ${clock(G.t)}. You brought to safety ${G.saved} ${G.saved === 1 ? 'person' : 'people'}${G.bumps ? ` and knocked people down ${G.bumps} ${G.bumps === 1 ? 'time' : 'times'}` : ''}.` : `${why} You had saved ${G.saved}.`;
   $('retry').hidden = won;
@@ -816,41 +978,23 @@ function update(dt) {
   me.g.position.set(P.x, P.driving ? P.y + (quad.boat ? 0.35 : 0.12) : P.y + Math.max(0, eye - 1.65), P.z);
   me.g.rotation.x = 0;
   me.g.rotation.y = P.driving ? quad.yaw : P.yaw; lifebelt.visible = P.belt;
+  if (!P.driving) me.g.rotation.set(0, P.yaw, 0);
   animate(me, dt, moving, P.driving);
+  if (P.driving && !quad.boat) ride(me, quad);
   if (!P.ground && !P.driving) me.limbs.forEach((l) => (l.joint.rotation.x = l.leg ? 0.7 * l.phase : -2.2));
   seats.forEach((p, i) => {
     const back = 0.55 + i * 0.6;
     p.x = quad.x + Math.sin(quad.yaw) * back; p.z = quad.z + Math.cos(quad.yaw) * back; p.y = quad.y;
     p.p.g.position.set(p.x, quad.y + 0.15 + back * Math.sin(-quad.g.rotation.x), p.z); p.p.g.rotation.y = quad.yaw; animate(p.p, dt, false, true);
   });
-  // followers walk in your footsteps
-  const last = trail[trail.length - 1];
-  if (!last || Math.hypot(P.x - last.x, P.z - last.z) > 0.4) { trail.push({ x: P.x, z: P.z }); if (trail.length > 600) trail.shift(); }
-  moveNpcs(dt);
+    moveNpcs(dt);
   for (const p of [...people, ...npcs]) {
     if (p.state === 'aboard') { p.down = 0; p.fall = 0; p.p.g.rotation.x = 0; continue; }
     p.down = Math.max(0, p.down - dt);
     p.fall += ((p.down > 0.7 ? 1 : 0) - p.fall) * Math.min(1, dt * (p.down ? 10 : 5));
     p.p.g.rotation.x = -p.fall * 1.5;
   }
-  people.filter((p) => p.state === 'following' && !p.down).forEach((p, i) => {
-    const g = p.p.g, gap = Math.hypot(P.x - g.position.x, P.z - g.position.z);
-    let walking = false;
-    if (P.driving && quad.bike && (p.riding || gap < 4)) {
-      p.riding = true; p.x = quad.x + Math.sin(quad.yaw) * 0.55; p.z = quad.z + Math.cos(quad.yaw) * 0.55; p.y = quad.y;
-      g.position.set(p.x, quad.y + 0.18, p.z); g.rotation.y = quad.yaw; animate(p.p, dt, false, true); return;
-    }
-    if (p.riding) { p.riding = false; p.next = Math.max(0, trail.length - 1); g.position.set(P.x, P.y, P.z); }
-    if (gap > 1.6 + i) {
-      // head for the oldest footstep within reach, skipping ones already passed
-      p.next ??= 0;
-      while (p.next < trail.length - 1 && Math.hypot(trail[p.next].x - g.position.x, trail[p.next].z - g.position.z) < 0.5) p.next++;
-      const q = trail[p.next], dx = q.x - g.position.x, dz = q.z - g.position.z, d = Math.hypot(dx, dz) || 1, m = Math.min(d, (gap > 5 ? 8 : 4.6) * dt);
-      g.position.x += dx / d * m; g.position.z += dz / d * m; g.rotation.y = Math.atan2(-dx, -dz); walking = true;
-    }
-    p.x = g.position.x; p.z = g.position.z; p.y = floorAt(p.x, p.z);
-    g.position.y = Math.max(p.y, G.water - 1.3); animate(p.p, dt, walking);
-  });
+  companions(dt);
   for (const p of people) if (p.state === 'waiting' || p.state === 'saved') {
     const g = p.p.g; g.position.y = Math.max(floorAt(p.x, p.z), G.water - 1.3) + p.fall * 0.2;
     if (!p.down) g.rotation.y = Math.atan2(g.position.x - P.x, g.position.z - P.z);
@@ -859,6 +1003,7 @@ function update(dt) {
   for (const p of people) if (p.state !== 'waiting') p.p.limbs[0].joint.rotation.z = 0;
 
   moveDebris(dt);
+  for (const i of items) if (!i.used && i.type !== 'lever' && Math.hypot(i.x - P.x, i.z - P.z) < 1.6 && Math.abs(i.y - P.y) < 1.3) take(i);
   for (const l of lifts) {
     const rider = !P.driving && P.x >= l.x && P.x <= l.x + l.w && P.z >= l.z && P.z <= l.z + l.d && Math.abs(P.y - l.y) < 0.3;
     l.y += clamp(l.goal - l.y, -2 * dt, 2 * dt); l.g.position.y = l.y;

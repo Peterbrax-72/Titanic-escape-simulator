@@ -11,6 +11,8 @@ The ship has struck ice and the sea is coming in. Start below in third class and
 Find the crew key, climb the Grand Staircase, drive a four-wheeler through the cargo hold and carry the injured to safety. Every deck floods as you play, so keep moving.
 
 - Five decks to escape, then a lifeboat voyage to an island
+- Grown-ups you rescue help you fetch the others
+- Whistle to call your group
 - Lifts, escalators and a deck full of cabins to search
 - Passengers who help themselves, lose heart or get rude
 - Rescue passengers on foot or by four-wheeler
@@ -31,7 +33,7 @@ titanic, survival, escape, ship, rescue, adventure, survival game
 Windows 10 version 1809 or later, x64, keyboard and mouse, graphics with WebGL 2 support.
 
 **Notes for certification**
-No sign-in needed. Click "Start escape". WASD to move, mouse to look, Space to jump or brake, E to interact, C to change camera, F11 full screen, P to pause. Character voices are computer generated.
+No sign-in needed. Click "Start escape". WASD to move, mouse to look, Space to jump or brake, E to interact, Q to whistle, C to change camera, F11 full screen, P to pause. Character voices are computer generated.
 
 **Age rating questionnaire**
 Answer truthfully: a game with a disaster theme, people in danger and drowning, no blood, no weapons, no purchases, no online interaction.
