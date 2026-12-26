@@ -11,6 +11,7 @@ export const LEVELS = [
   fans: [[14, 26], [28, 20], [10, 10], [34, 10]],
   items: [{ type: 'key', x: 39, z: 26 }, { type: 'belt', x: 3, z: 18 }],
   people: [{ id: 'mary', x: 6, z: 7, style: 'woman', follow: true }],
+  loose: [[12, 26, 'case'], [13.2, 26, 'case'], [33, 17, 'barrel'], [9, 19, 'case'], [30, 10, 'crate']],
   steps: [
     { do: 'item', id: 'key', text: 'Take the crew key from the cabin on the right' },
     { do: 'door', id: 'gate', text: 'Unlock the big gate' },
@@ -28,6 +29,7 @@ export const LEVELS = [
   items: [{ type: 'blanket', x: 33, z: 37 }],
   quad: [10, 33, -1.57],
   people: [{ id: 'a', x: 9, z: 12, style: 'oldman' }, { id: 'b', x: 30, z: 20, style: 'woman' }, { id: 'c', x: 54, z: 34, style: 'crew' }],
+  loose: [[18, 32, 'barrel'], [19, 33, 'barrel'], [22, 22, 'crate'], [22.9, 22, 'crate'], [34, 25, 'case'], [40, 30, 'barrel'], [42, 20, 'crate'], [26, 12, 'case'], [39, 10, 'barrel'], [12, 28, 'case']],
   steps: [
     { do: 'drive', text: 'Get on the four-wheeler' },
     { do: 'rescue', ids: ['a', 'b', 'c'], x: 53, z: 4, r: 5, text: 'Drive the injured up the loading ramp (two seats)' },
@@ -42,6 +44,7 @@ export const LEVELS = [
   fans: [[8, 22], [34, 30], [14, 34]],
   items: [{ type: 'blanket', x: 3, z: 25 }, { type: 'lever', x: 3, z: 12.5 }],
   people: [{ id: 'tom', x: 4, z: 36, style: 'child', follow: true }],
+  loose: [[10, 34, 'case'], [31, 20, 'case'], [8, 19, 'barrel']],
   steps: [
     { do: 'help', id: 'tom', text: 'Find the boy crying in the left cabin' },
     { do: 'item', id: 'lever', text: 'Climb the stairs and pull the lever on the balcony' },
@@ -56,6 +59,7 @@ export const LEVELS = [
   quad: [10, 15, -1.57],
   people: [{ id: 'd', x: 28, z: 4, style: 'woman' }, { id: 'e', x: 46, z: 27, style: 'child' }, { id: 'f', x: 62, z: 4, style: 'oldman' }, { id: 'g', x: 24, z: 26, style: 'man' }],
   boat: [82, 4],
+  loose: [[18, 15, 'case'], [19.2, 15.6, 'case'], [32, 13, 'barrel'], [33, 14, 'barrel'], [44, 16, 'crate'], [52, 10, 'case'], [60, 17, 'barrel'], [70, 13, 'crate']],
   steps: [
     { do: 'drive', text: 'Get on the four-wheeler' },
     { do: 'rescue', ids: ['d', 'e', 'f', 'g'], x: 78, z: 10, r: 5, text: 'Drive everyone to the lifeboat' },

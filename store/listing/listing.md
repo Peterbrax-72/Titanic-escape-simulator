@@ -12,6 +12,7 @@ Find the crew key, climb the Grand Staircase, drive a four-wheeler through the c
 
 - Four decks to escape, each with its own goals
 - Rescue passengers on foot or by four-wheeler
+- Jump over debris and send loose cargo flying
 - Four camera views: press C to switch
 - Spoken characters and swinging doors
 - Easy, Normal and Hard difficulty
@@ -27,7 +28,7 @@ titanic, survival, escape, ship, rescue, adventure, simulator
 Windows 10 version 1809 or later, x64, keyboard and mouse, graphics with WebGL 2 support.
 
 **Notes for certification**
-No sign-in needed. Click "Start escape". WASD to move, mouse to look, E to interact, C to change camera, F11 full screen, P to pause. Character voices are computer generated.
+No sign-in needed. Click "Start escape". WASD to move, mouse to look, Space to jump or brake, E to interact, C to change camera, F11 full screen, P to pause. Character voices are computer generated.
 
 **Age rating questionnaire**
 Answer truthfully: a game with a disaster theme, people in danger and drowning, no blood, no weapons, no purchases, no online interaction.

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { LEVELS } from './levels.js';
 import { VOICES, LINES } from './voices.js';
@@ -21,7 +22,12 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x07131a, 0.02);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.08, 900);
 camera.rotation.order = 'YXZ';
-const composer = new EffectComposer(renderer);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// soft studio reflections, so brass, steel and paint catch the light
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+for (const m of Object.values(MAT)) if (m.map) { m.bumpMap = m.map; m.bumpScale = 1.5; }
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.5, 0.88));
 composer.addPass(new OutputPass());
@@ -40,6 +46,12 @@ moon.position.set(-20, 30, -30);
 const lantern = new THREE.PointLight(0xffd9a0, 3, 12, 1.6);
 const pool = Array.from({ length: 8 }, () => { const l = new THREE.PointLight(0xffc27a, 20, 20, 1.6); scene.add(l); return l; });
 scene.add(hemi, moon, lantern, water, camera);
+// one shadow-casting light that travels with the player
+const sun = new THREE.DirectionalLight(0xffe2b8, 1.1);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 });
+scene.add(sun, sun.target);
+const shade = (root) => root.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.castShadow = true; o.receiveShadow = true; } });
 
 /* ---------- people and the four-wheeler ---------- */
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -70,28 +82,38 @@ function animate(p, dt, moving, sitting = false) {
   for (const l of p.limbs) l.joint.rotation.x = sitting ? (l.leg ? 1.4 : 0.7) : moving ? Math.sin(p.t) * 0.65 * l.phase : l.joint.rotation.x * 0.85;
 }
 const me = person('you'); scene.add(me.g);
+me.g.rotation.order = 'YXZ';
 const lifebelt = new THREE.Group(); me.g.add(lifebelt);
 for (const z of [-0.2, 0.2]) part(new THREE.BoxGeometry(0.46, 0.38, 0.1), MAT.white, 0, 1.18, z, lifebelt);
+me.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 
 function makeQuad() {
-  const g = new THREE.Group(), wheels = [], red = std({ color: 0xa82a22, roughness: 0.35, metalness: 0.4 }), tyre = std({ color: 0x111111, roughness: 0.95 });
-  part(box(1.1, 0.3, 2.5, 0, 0, 0), red, 0, 0.62, 0.2, g);
-  part(box(0.8, 0.35, 0.7, 0, 0, 0), red, 0, 0.92, -0.75, g);
-  part(box(0.6, 0.16, 1.5, 0, 0, 0), MAT.dark, 0, 0.86, 0.6, g);
-  part(cyl(0.035, 0.035, 0.55, 0, 0, 0, 8), MAT.brass, 0, 1.2, -0.62, g).rotation.x = 0.35;
-  part(box(0.95, 0.06, 0.06, 0, 0, 0), MAT.dark, 0, 1.45, -0.52, g);
-  for (const x of [-0.24, 0.24]) part(new THREE.SphereGeometry(0.1, 10, 8), MAT.lamp, x, 0.95, -1.12, g);
+  const g = new THREE.Group(), body = new THREE.Group(), wheels = [], steer = [];
+  const red = std({ color: 0xa82a22, roughness: 0.22, metalness: 0.55 }), tyre = std({ color: 0x17171a, roughness: 0.95 });
+  g.add(body);
+  part(box(1.0, 0.28, 2.4, 0, 0, 0), red, 0, 0.62, 0.2, body);
+  part(new THREE.CapsuleGeometry(0.34, 0.45, 6, 16).rotateX(Math.PI / 2).scale(1.25, 0.6, 1), red, 0, 0.9, -0.72, body);
+  part(new THREE.CapsuleGeometry(0.2, 1.1, 4, 12).rotateX(Math.PI / 2).scale(1.4, 0.6, 1), MAT.dark, 0, 0.88, 0.6, body);
+  part(cyl(0.035, 0.035, 0.55, 0, 0, 0, 8), MAT.brass, 0, 1.2, -0.62, body).rotation.x = 0.35;
+  part(box(0.95, 0.06, 0.06, 0, 0, 0), MAT.dark, 0, 1.45, -0.52, body);
+  for (const x of [-0.24, 0.24]) { part(new THREE.SphereGeometry(0.1, 12, 10), MAT.lamp, x, 0.95, -1.14, body); part(box(0.14, 0.08, 0.05, 0, 0, 0), MAT.red, x, 0.7, 1.43, body); }
+  for (const z of [-1.2, 1.5]) part(box(1.1, 0.07, 0.07, 0, 0, 0), MAT.rail, 0, 0.55, z, body);
   for (const x of [-0.72, 0.72]) for (const z of [-0.8, 1.15]) {
-    const w = new THREE.Group(); w.position.set(x, 0.4, z); g.add(w); wheels.push(w);
-    part(new THREE.CylinderGeometry(0.4, 0.4, 0.34, 20).rotateZ(Math.PI / 2), tyre, 0, 0, 0, w);
-    part(new THREE.CylinderGeometry(0.18, 0.18, 0.36, 8).rotateZ(Math.PI / 2), MAT.brass, 0, 0, 0, w);
-    part(box(0.38, 0.08, 0.95, 0, 0, 0), red, x, 0.86, z, g);
+    const pivot = new THREE.Group(), w = new THREE.Group(); pivot.position.set(x, 0.42, z); pivot.add(w); g.add(pivot); wheels.push(w); if (z < 0) steer.push(pivot);
+    part(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 24).rotateZ(Math.PI / 2), tyre, 0, 0, 0, w);
+    // tread blocks and spokes make the spin visible
+    for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; part(box(0.34, 0.07, 0.1, 0, 0, 0), tyre, 0, Math.cos(a) * 0.39, Math.sin(a) * 0.39, w).rotation.x = a; }
+    part(new THREE.TorusGeometry(0.24, 0.025, 8, 24).rotateY(Math.PI / 2), MAT.rail, Math.sign(x) * 0.16, 0, 0, w);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; part(box(0.04, 0.24, 0.055, 0, 0, 0), MAT.rail, Math.sign(x) * 0.17, Math.cos(a) * 0.12, Math.sin(a) * 0.12, w).rotation.x = a; }
+    part(new THREE.CylinderGeometry(0.07, 0.07, 0.38, 10).rotateZ(Math.PI / 2), MAT.brass, 0, 0, 0, w);
+    for (const a of [-0.8, 0, 0.8]) part(box(0.4, 0.06, 0.42, 0, 0, 0), red, x, 0.42 + Math.cos(a) * 0.52, z + Math.sin(a) * 0.52, body).rotation.x = a;
   }
-  return { g, wheels };
+  shade(g);
+  return { g, body, wheels, steer };
 }
 
 /* ---------- level building ---------- */
-let L, level = 0, world, solids, ramps, lamps, items, doors, people, fans, quad, ceiling, beacon, seats, trail;
+let debris = [], L, level = 0, world, solids, ramps, lamps, items, doors, people, fans, quad, ceiling, beacon, seats, trail;
 const P = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, warmth: 100, breath: 100, stamina: 100, key: false, belt: false, driving: false };
 const G = { state: 'menu', t: 0, water: -1, rate: RATES.normal, step: 0, saved: 0 };
 
@@ -107,13 +129,74 @@ function solid(x, z, y, R = 0.35) {
   return false;
 }
 const canStand = (x, z, fromY, R) => !solid(x, z, fromY, R) && Math.abs(floorAt(x, z) - fromY) <= 0.45;
+// the floor, or the top of whatever low thing you have jumped onto
+function support(x, z, y) {
+  let top = floorAt(x, z);
+  for (const s of solids) if (!s.off && x > s.x - 0.25 && x < s.x + s.w + 0.25 && z > s.z - 0.25 && z < s.z + s.d + 0.25 && s.y1 <= y + 0.25 && s.y1 > top) top = s.y1;
+  return top;
+}
+// on foot: you may hop up or climb down from an object, but never over a balcony edge
+const canWalk = (x, z) => !solid(x, z, P.y) && floorAt(x, z) <= P.y + 0.45 && floorAt(x, z) >= floorAt(P.x, P.z) - 0.45
+  && !people.some((p) => p.state === 'waiting' && !p.down && Math.abs(p.y - P.y) < 1 && Math.hypot(p.x - x, p.z - z) < 0.55 && Math.hypot(p.x - x, p.z - z) < Math.hypot(p.x - P.x, p.z - P.z));
+// the four-wheeler is long, so its nose, middle and tail are all tested
+function carFits(x, z, yaw, y) {
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  return Math.abs(floorAt(x, z) - y) <= 0.45 && [[0, 0.8], [0.85, 0.65], [-0.95, 0.65]].every(([k, r]) => !solid(x + fx * k, z + fz * k, y, r));
+}
+function knockDown(p, dx, dz, speed) {
+  p.down = 3.2; G.bumps++;
+  p.p.g.rotation.y = Math.atan2(dx, dz);
+  const x = p.x + dx * speed * 0.12, z = p.z + dz * speed * 0.12;
+  if (canStand(x, z, p.y)) { p.x = x; p.z = z; p.p.g.position.x = x; p.p.g.position.z = z; }
+  tone(110, 0.25, 'triangle', 0.4, 45); speak('ouch', 1); say('Careful! You knocked someone down. Slow down near people.', 3);
+}
+// returns true when something is solid enough to stop the car
+function carHits() {
+  const fx = -Math.sin(quad.yaw), fz = -Math.cos(quad.yaw), speed = Math.abs(quad.v), way = Math.sign(quad.v) || 1;
+  const near = (x, z, r) => [0.95, 0, -0.85].some((k) => Math.hypot(x - quad.x - fx * k, z - quad.z - fz * k) < r);
+  const ahead = (x, z) => ((x - quad.x) * fx + (z - quad.z) * fz) * way > 0;
+  let stop = false;
+  for (const p of people) {
+    if (p.state === 'aboard' || Math.abs(p.y - quad.y) > 1 || !near(p.x, p.z, 1.05) || !ahead(p.x, p.z)) continue;
+    if (!p.down && speed > 2.2) { const dx = p.x - quad.x, dz = p.z - quad.z, d = Math.hypot(dx, dz) || 1; knockDown(p, dx / d, dz / d, speed); quad.v *= 0.55; }
+    else stop = true;
+  }
+  for (const o of debris) {
+    const q = o.g.position;
+    // same box test the car body uses, a little wider, so cargo is struck before it blocks
+    const struck = [[0, 0.8], [0.85, 0.65], [-0.95, 0.65]].some(([k, r]) => Math.abs(quad.x + fx * k - q.x) < r + 0.6 && Math.abs(quad.z + fz * k - q.z) < r + 0.6);
+    if (speed < 0.05 || Math.abs(q.y - quad.y) > 1 || !struck || !ahead(q.x, q.z)) continue;
+    const push = Math.max(speed, 1.5);
+    o.vx = fx * way * push * 1.15 + (q.x - quad.x) * 1.2; o.vz = fz * way * push * 1.15 + (q.z - quad.z) * 1.2; o.vy = 1 + push * 0.35; o.spin = push * 1.4;
+    o.s.off = true; quad.v *= 0.82; tone(130, 0.2, 'square', 0.18, 50);
+  }
+  return stop;
+}
+function moveDebris(dt) {
+  for (const o of debris) {
+    if (!o.s.off) continue;
+    const q = o.g.position;
+    o.vy -= 14 * dt;
+    if (!solid(q.x + o.vx * dt, q.z, q.y, 0.4)) q.x += o.vx * dt; else o.vx *= -0.4;
+    if (!solid(q.x, q.z + o.vz * dt, q.y, 0.4)) q.z += o.vz * dt; else o.vz *= -0.4;
+    q.y += o.vy * dt; o.g.rotation.x += o.spin * dt; o.g.rotation.z += o.spin * 0.7 * dt;
+    const floor = floorAt(q.x, q.z);
+    if (q.y <= floor) {
+      q.y = floor; o.vy = o.vy < -3 ? -o.vy * 0.3 : 0; o.vx *= 0.85; o.vz *= 0.85; o.spin *= 0.6;
+      // only becomes solid again once it is clear of the car and the player
+      if (Math.hypot(o.vx, o.vz) < 0.3 && !o.vy && Math.hypot(q.x - P.x, q.z - P.z) > (P.driving ? 2.6 : 1)) {
+        o.g.rotation.x = o.g.rotation.z = 0; o.s.off = false; Object.assign(o.s, { x: q.x - 0.42, z: q.z - 0.42, y0: floor, y1: floor + o.high });
+      }
+    }
+  }
+}
 
 function buildLevel(n) {
   level = n; L = LEVELS[n]; reseed();
   if (world) { scene.remove(world); world.traverse((o) => o.geometry?.dispose()); }
   world = new THREE.Group(); scene.add(world);
   solids = []; lamps = []; items = []; doors = []; people = []; fans = []; quad = null; ceiling = null; seats = []; trail = [];
-  P.key = false; P.driving = false;
+  P.key = false; P.driving = false; P.vy = 0; P.ground = true;
   const batch = new Map();
   const add = (mat, geo) => { (batch.get(mat) || batch.set(mat, []).get(mat)).push(geo); };
   const block = (x, z, w, d, y0 = 0, y1 = 99) => { const s = { x, z, w, d, y0, y1 }; solids.push(s); return s; };
@@ -195,6 +278,15 @@ function buildLevel(n) {
     world.add(f.root); fans.push(f);
   }
 
+  debris = [];
+  for (const [x, z, kind] of L.loose) {
+    const g = new THREE.Group(), y = floorAt(x, z); g.position.set(x, y, z); world.add(g);
+    if (kind === 'case') { part(box(0.95, 0.55, 0.6, 0, 0, 0), std({ color: 0x6a3f24, roughness: 0.6 }), 0, 0.28, 0, g); for (const dx of [-0.3, 0.3]) part(box(0.07, 0.57, 0.62, 0, 0, 0), MAT.brass, dx, 0.28, 0, g); }
+    else if (kind === 'barrel') { part(cyl(0.34, 0.34, 0.8, 0, 0, 0, 18), MAT.crate, 0, 0.4, 0, g); for (const h of [0.14, 0.66]) part(cyl(0.355, 0.355, 0.06, 0, 0, 0, 18), MAT.dark, 0, h, 0, g); }
+    else part(box(0.75, 0.75, 0.75, 0, 0, 0), MAT.crate, 0, 0.38, 0, g);
+    const high = kind === 'case' ? 0.55 : 0.78;
+    debris.push({ g, high, vx: 0, vy: 0, vz: 0, spin: 0, s: block(x - 0.42, z - 0.42, 0.84, 0.84, y, y + high) });
+  }
   for (const d of L.doors) {
     const y = d.y || 0, g = new THREE.Group(), leaf = new THREE.Group();
     g.position.set(d.x, y, d.z); g.add(leaf); world.add(g);
@@ -212,9 +304,9 @@ function buildLevel(n) {
   }
   for (const s of L.people) {
     const p = person(s.style), y = floorAt(s.x, s.z); p.g.position.set(s.x, y, s.z); world.add(p.g);
-    people.push({ ...s, p, y, state: 'waiting' });
+    shade(p.g); p.g.rotation.order = 'YXZ'; people.push({ ...s, p, y, state: 'waiting', down: 0, fall: 0 });
   }
-  if (L.quad) { const [x, z, yaw] = L.quad; quad = { ...makeQuad(), x, z, y: 0, yaw, v: 0 }; world.add(quad.g); placeQuad(); }
+  if (L.quad) { const [x, z, yaw] = L.quad; quad = { ...makeQuad(), x, z, y: 0, yaw, v: 0, angle: 0, shake: 0 }; world.add(quad.g); placeQuad(); }
   if (L.boat) {
     const [x, z] = L.boat, s = new THREE.Shape(); s.moveTo(-4, 0); s.quadraticCurveTo(0, 2.4, 4, 0); s.quadraticCurveTo(0, -2.4, -4, 0);
     add(MAT.white, new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.25 }).rotateX(-Math.PI / 2).translate(x, 0.45, z));
@@ -235,13 +327,17 @@ function buildLevel(n) {
   for (const [mat, list] of batch) {
     world.add(new THREE.Mesh(mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g))), mat)); list.forEach((g) => g.dispose());
   }
+  shade(world);
+  if (ceiling) ceiling.castShadow = false;
+  for (const m of world.children) if (m.material === wallMat) m.castShadow = false;
+  scene.environmentIntensity = L.sky ? 0.12 : 0.28; sun.intensity = L.sky ? 0.5 : 1.1; sun.color.set(L.sky ? 0xaac4ff : 0xffe2b8);
   beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 14, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0x35ffa0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   world.add(beacon);
 
   [P.x, P.z, P.yaw] = L.start; P.y = floorAt(P.x, P.z); P.pitch = 0;
   scene.background = new THREE.Color(L.sky ? 0x02060f : 0x0a1217);
   scene.fog.color.copy(scene.background); scene.fog.density = L.sky ? 0.009 : 0.012;
-  hemi.intensity = L.sky ? 0.8 : 1.15; moon.intensity = L.sky ? 1.3 : 0; waterU.deck.value = L.sky ? 1 : 0;
+  hemi.intensity = L.sky ? 0.6 : 0.75; moon.intensity = L.sky ? 1.3 : 0; waterU.deck.value = L.sky ? 1 : 0;
   G.step = 0; G.water = -1; $('deckName').textContent = L.name; showGoal();
 }
 
@@ -278,7 +374,7 @@ function checkGoal() {
   if (s.do === 'zone') done = near && people.filter((p) => p.state === 'following').every((p) => Math.hypot(p.p.g.position.x - P.x, p.p.g.position.z - P.z) < 6);
   if (s.do === 'rescue') {
     if (seats.length && near) {
-      for (const p of seats.splice(0)) { p.state = 'saved'; G.saved++; p.x = s.x - 2 + rnd() * 4; p.z = s.z - 2 + rnd() * 4; p.p.g.position.set(p.x, floorAt(p.x, p.z), p.z); }
+      for (const p of seats.splice(0)) { p.state = 'saved'; G.saved++; const i = people.filter((q) => q.state === 'saved').length; p.x = s.x + 1 + i * 1.1; p.z = s.z - s.r + 1.3; p.y = floorAt(p.x, p.z); p.p.g.position.set(p.x, p.y, p.z); }
       tell('thanks'); tone(520, 0.4, 'sine', 0.2, 1040);
     }
     done = s.ids.every((id) => people.find((p) => p.id === id).state === 'saved');
@@ -299,7 +395,7 @@ const say = (text, s = 3) => { $('msg').textContent = text; msgT = s; };
 // the story and the controls arrive one caption at a time once the game is running
 const INTRO = [
   ['15 April 1912. The ship has struck ice and the sea is coming in.', 4.5],
-  ['Move with W A S D. Look with the mouse. Hold Shift to run.', 5],
+  ['Move with W A S D. Look with the mouse. Shift runs and Space jumps.', 5],
   ['Follow the green light and the arrow to your next goal.', 4.5],
   ['Press E to open and use things. Press C to change the camera.', 5],
 ];
@@ -352,7 +448,7 @@ function arrive() { queue = level === 0 ? INTRO.slice() : [NOTES[level]]; msgT =
 const PEOPLE_NAMES = { mary: 'Mary', tom: 'Tom' };
 function target() {
   if (P.driving) {
-    const p = people.find((q) => q.state === 'waiting' && Math.hypot(q.x - P.x, q.z - P.z) < 3.2 && Math.abs(q.y - P.y) < 1);
+    const p = people.find((q) => q.state === 'waiting' && !q.down && Math.hypot(q.x - P.x, q.z - P.z) < 3.2 && Math.abs(q.y - P.y) < 1);
     return p ? { kind: 'seat', o: p, x: p.x, z: p.z, y: p.y, name: 'Injured passenger', act: seats.length < 2 ? 'Take aboard' : 'No seat free' }
       : { kind: 'off', x: P.x, z: P.z, y: P.y, name: 'Four-wheeler', act: 'Get off', quiet: true };
   }
@@ -393,7 +489,7 @@ function interact() {
     if (seats.length >= 2) return say('Both seats are full. Drive to the green light.');
     o.state = 'aboard'; seats.push(o); tell(o.style === 'child' ? 'seatchild' : o.style === 'woman' ? 'seatwoman' : 'seatman');
   }
-  if (t.kind === 'on') { P.driving = true; P.x = quad.x; P.z = quad.z; P.yaw = quad.yaw; quad.v = 0; walkView = view; if (view === 0) setView(1); say('W and S drive. A and D steer. E gets off when nobody needs picking up.', 5); }
+  if (t.kind === 'on') { P.driving = true; P.x = quad.x; P.z = quad.z; P.yaw = quad.yaw; quad.v = 0; walkView = view; if (view === 0) setView(1); say('W and S drive, A and D steer, Space brakes. Slow down near people.', 5); }
   if (t.kind === 'off') {
     for (const a of [Math.PI / 2, -Math.PI / 2, Math.PI, 0]) {
       const x = quad.x - Math.sin(quad.yaw + a) * 1.7, z = quad.z - Math.cos(quad.yaw + a) * 1.7;
@@ -459,7 +555,7 @@ function begin(n) {
   initAudio(); resize();
   for (const k in said) delete said[k];
   Object.assign(P, { warmth: 100, breath: 100, stamina: 100, belt: false });
-  Object.assign(G, { state: 'play', t: n ? G.t : 0, saved: n ? G.savedAtStart : 0, rate: RATES[$('difficulty').value] });
+  Object.assign(G, { bumps: 0, state: 'play', t: n ? G.t : 0, saved: n ? G.savedAtStart : 0, rate: RATES[$('difficulty').value] });
   buildLevel(n); setView(view); screen(null); lock(); arrive();
 }
 function pause() { G.state = 'pause'; ac?.suspend(); screen('paused'); document.exitPointerLock?.(); }
@@ -469,7 +565,7 @@ function end(won, why) {
   G.state = 'over'; document.exitPointerLock?.();
   if (engineGain) engineGain.gain.value = 0;
   $('overTitle').textContent = won ? 'You escaped' : 'Lost with the ship';
-  $('overText').textContent = won ? `Your lifeboat is away after ${clock(G.t)}. You saved ${G.saved} ${G.saved === 1 ? 'person' : 'people'}.` : `${why} You had saved ${G.saved}.`;
+  $('overText').textContent = won ? `Your lifeboat is away after ${clock(G.t)}. You saved ${G.saved} ${G.saved === 1 ? 'person' : 'people'}${G.bumps ? ` and knocked people down ${G.bumps} ${G.bumps === 1 ? 'time' : 'times'}` : ''}.` : `${why} You had saved ${G.saved}.`;
   $('retry').hidden = won;
   screen('over'); speak(won ? 'won' : 'lost');
 }
@@ -501,14 +597,29 @@ function update(dt) {
   const s = (keys.KeyD || (P.driving && keys.ArrowRight) ? 1 : 0) - (keys.KeyA || (P.driving && keys.ArrowLeft) ? 1 : 0);
   let depth = G.water - P.y, moving = false, run = false;
   if (P.driving) {
-    const stalled = depth > 0.8;
-    quad.v += ((stalled ? 0 : f * (f > 0 ? 9.5 : 4)) - quad.v) * Math.min(1, dt * 2.5);
-    const turn = -s * 1.9 * dt * clamp(quad.v / 3, -1, 1);
-    quad.yaw += turn; P.yaw += turn;
+    const stalled = depth > 0.8, brake = keys.Space;
+    const want = stalled || brake ? 0 : f * (f > 0 ? 10 : 4);
+    const old = quad.v;
+    // gather speed gradually, brake hard, and coast when the pedal is released
+    quad.v += clamp(want - quad.v, -1, 1) * Math.min(Math.abs(want - quad.v), (brake ? 16 : f ? (f * quad.v < 0 ? 13 : 6.5) : 3.5) * dt);
+    quad.angle += (-s * 0.5 - quad.angle) * Math.min(1, dt * 8);
+    const yaw = quad.yaw + quad.angle * clamp(quad.v / 2.6, -1.6, 1.6) * 1.9 * dt;
+    if (carFits(quad.x, quad.z, yaw, quad.y)) { P.yaw += yaw - quad.yaw; quad.yaw = yaw; }
     const x = quad.x - Math.sin(quad.yaw) * quad.v * dt, z = quad.z - Math.cos(quad.yaw) * quad.v * dt;
-    if (canStand(x, z, quad.y, 0.95)) { quad.x = x; quad.z = z; } else if (canStand(x, quad.z, quad.y, 0.95)) quad.x = x; else if (canStand(quad.x, z, quad.y, 0.95)) quad.z = z; else quad.v *= -0.2;
-    quad.y = floorAt(quad.x, quad.z); P.x = quad.x; P.z = quad.z;
-    placeQuad(); for (const w of quad.wheels) w.rotation.x -= quad.v * dt / 0.4;
+    if (carHits()) quad.v = 0;
+    else if (carFits(x, z, quad.yaw, quad.y)) { quad.x = x; quad.z = z; }
+    else {
+      if (Math.abs(quad.v) > 3) { tone(80, 0.3, 'square', 0.25, 35); quad.shake = 0.35; }
+      quad.v *= -0.3;
+    }
+    quad.y = floorAt(quad.x, quad.z); P.x = quad.x; P.z = quad.z; P.y = quad.y;
+    quad.shake = Math.max(0, quad.shake - dt);
+    quad.body.rotation.z += (quad.angle * quad.v * 0.018 - quad.body.rotation.z) * Math.min(1, dt * 6);
+    quad.body.rotation.x += ((quad.v - old) / Math.max(dt, 0.001) * 0.006 - quad.body.rotation.x) * Math.min(1, dt * 6);
+    quad.body.position.y = Math.sin(G.t * 38) * (Math.min(Math.abs(quad.v), 8) * 0.0016 + quad.shake * 0.12);
+    placeQuad();
+    for (const w of quad.wheels) w.rotation.x -= quad.v * dt / 0.42;
+    for (const w of quad.steer) w.rotation.y = quad.angle;
     if (stalled) say('The engine is flooded. Get off and climb.', 1);
   } else {
     moving = !!(f || s);
@@ -516,13 +627,25 @@ function update(dt) {
     const wade = depth > 1.1 ? (P.belt ? 0.75 : 0.55) : depth > 0.35 ? 0.75 : 1;
     const sp = (run ? 7 : 4.2) * wade * dt / (Math.hypot(f, s) || 1);
     const dx = (-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * sp, dz = (-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * sp;
-    if (canStand(P.x + dx, P.z, P.y)) P.x += dx;
-    if (canStand(P.x, P.z + dz, floorAt(P.x, P.z))) P.z += dz;
+    if (canWalk(P.x + dx, P.z)) P.x += dx;
+    if (canWalk(P.x, P.z + dz)) P.z += dz;
     stepT -= dt;
-    if (moving && stepT < 0) { stepT = run ? 0.3 : 0.45; tone(depth > 0.1 ? 320 : 95, 0.09, depth > 0.1 ? 'sine' : 'triangle', 0.08, depth > 0.1 ? 90 : 60); }
+    if (moving && P.ground && stepT < 0) { stepT = run ? 0.3 : 0.45; tone(depth > 0.1 ? 320 : 95, 0.09, depth > 0.1 ? 'sine' : 'triangle', 0.08, depth > 0.1 ? 90 : 60); }
   }
   P.stamina = clamp(P.stamina + (run ? -18 : 14) * dt, 0, 100);
-  P.y = floorAt(P.x, P.z); depth = G.water - P.y;
+  if (!P.driving) {
+    const floor = support(P.x, P.z, P.y);
+    if (keys.Space && P.ground && G.water - floor <= 1.35 && !P.jumpHeld) { P.vy = G.water - floor > 0.5 ? 4.2 : 5.6; P.ground = false; tone(180, 0.15, 'sine', 0.12, 320); }
+    P.jumpHeld = keys.Space;
+    // stick to stairs on the way down instead of hopping off each step
+    if (P.ground && P.y - floor < 0.4) P.y = floor;
+    else {
+      P.vy -= 15 * dt; P.y += P.vy * dt; P.ground = false;
+      if (P.y <= floor) { if (P.vy < -3) tone(90, 0.12, 'triangle', 0.25, 50); P.y = floor; P.vy = 0; P.ground = true; }
+    }
+    if (P.y <= floor) P.ground = true;
+  }
+  depth = G.water - P.y;
 
   let want = 1.65 + (moving ? Math.sin(G.t * (run ? 13 : 9)) * 0.04 : 0);
   if (depth > 1.35 && !P.driving) want = Math.min(3.2, Math.max(want, P.belt ? depth + 0.28 : keys.Space && P.stamina > 0 ? depth + 0.15 : 0));
@@ -533,8 +656,10 @@ function update(dt) {
   P.warmth -= (depth > 0.2 ? Math.min(depth, 1.6) * (P.belt ? 0.8 : 1.5) : 0) * dt;
 
   me.g.position.set(P.x, P.driving ? P.y + 0.12 : P.y + Math.max(0, eye - 1.65), P.z);
+  me.g.rotation.x = 0;
   me.g.rotation.y = P.driving ? quad.yaw : P.yaw; lifebelt.visible = P.belt;
   animate(me, dt, moving, P.driving);
+  if (!P.ground && !P.driving) me.limbs.forEach((l) => (l.joint.rotation.x = l.leg ? 0.7 * l.phase : -2.2));
   seats.forEach((p, i) => {
     const back = 0.55 + i * 0.6;
     p.x = quad.x + Math.sin(quad.yaw) * back; p.z = quad.z + Math.cos(quad.yaw) * back; p.y = quad.y;
@@ -543,7 +668,13 @@ function update(dt) {
   // followers walk in your footsteps
   const last = trail[trail.length - 1];
   if (!last || Math.hypot(P.x - last.x, P.z - last.z) > 0.4) { trail.push({ x: P.x, z: P.z }); if (trail.length > 600) trail.shift(); }
-  people.filter((p) => p.state === 'following').forEach((p, i) => {
+  for (const p of people) {
+    if (p.state === 'aboard') { p.down = 0; p.fall = 0; p.p.g.rotation.x = 0; continue; }
+    p.down = Math.max(0, p.down - dt);
+    p.fall += ((p.down > 0.7 ? 1 : 0) - p.fall) * Math.min(1, dt * (p.down ? 10 : 5));
+    p.p.g.rotation.x = -p.fall * 1.5;
+  }
+  people.filter((p) => p.state === 'following' && !p.down).forEach((p, i) => {
     const g = p.p.g, gap = Math.hypot(P.x - g.position.x, P.z - g.position.z);
     let walking = false;
     if (gap > 1.6 + i) {
@@ -557,12 +688,14 @@ function update(dt) {
     g.position.y = Math.max(p.y, G.water - 1.3); animate(p.p, dt, walking);
   });
   for (const p of people) if (p.state === 'waiting' || p.state === 'saved') {
-    const g = p.p.g; g.position.y = Math.max(p.y ?? 0, floorAt(p.x, p.z), G.water - 1.3);
-    g.rotation.y = Math.atan2(g.position.x - P.x, g.position.z - P.z);
+    const g = p.p.g; g.position.y = Math.max(floorAt(p.x, p.z), G.water - 1.3) + p.fall * 0.2;
+    if (!p.down) g.rotation.y = Math.atan2(g.position.x - P.x, g.position.z - P.z);
     if (p.state === 'waiting') p.p.limbs[0].joint.rotation.z = -2.6 + Math.sin(G.t * 6) * 0.35;
   }
   for (const p of people) if (p.state !== 'waiting') p.p.limbs[0].joint.rotation.z = 0;
 
+  moveDebris(dt);
+  sun.position.set(P.x + 6, P.y + 16, P.z + 9); sun.target.position.set(P.x, P.y, P.z);
   placeCamera(dt);
   $('under').style.opacity = camera.position.y < G.water ? 1 : 0;
   for (const d of doors) {
@@ -637,7 +770,7 @@ $('play').onclick = () => { view = 0; G.savedAtStart = 0; begin(0); };
 $('again').onclick = $('restart').onclick = $('play').onclick;
 $('retry').onclick = () => begin(level);
 $('resume').onclick = resume;
-$('quality').onchange = (e) => { quality = e.target.value; resize(); };
+$('quality').onchange = (e) => { quality = e.target.value; sun.castShadow = quality === 'high'; resize(); };
 resize(); buildLevel(3); G.water = -7; me.g.visible = false; beacon.visible = false;
 lamps.forEach((l, i) => pool[i]?.position.copy(l)); screen('menu');
 requestAnimationFrame(frame);
