@@ -13,6 +13,8 @@ Find the crew key, climb the Grand Staircase, drive a four-wheeler through the c
 - Five decks to escape, then a lifeboat voyage to an island
 - Grown-ups you rescue help you fetch the others
 - Whistle to call your group
+- Open a cabin door and everyone inside comes with you
+- Other drivers and rescue boats saving people alongside you
 - Motorbike, four-wheeler, motor car and an eight-seat bus, each with a horn
 - Panicking crowds, lurching decks, alarms and falling timbers
 - Lifts, escalators and a deck full of cabins to search

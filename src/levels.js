@@ -1,7 +1,7 @@
 // Positions are in metres. x runs left to right, z runs from the far end (0) to the near end.
 // walls: [x, z, width, depth]  stairs: rise from `from` to `to` going toward dir  platforms: raised floors
 export const LEVELS = [
-{ name: 'E Deck · Third Class', floor: 'wood', wall: 'third', w: 44, d: 34, h: 7, start: [6, 30, 0], bike: [8.5, 27.5, 0], rides: [['car', 40, 30, 1.57]],
+{ name: 'E Deck · Third Class', floor: 'wood', wall: 'third', w: 44, d: 34, h: 7, start: [6, 30, 0], bike: [8.5, 27.5, 0], rides: [['car', 40, 30, 1.57]], helpers: [['quad', 34, 31]], muster: [22, 18],
   walls: [[0, 15, 19, 0.6], [25, 15, 19, 0.6], [12, 24, 0.6, 10], [30, 22, 14, 0.6]],
   stairs: [{ x: 18, z: 4, w: 8, d: 9, dir: 'n', from: 0, to: 3.6 }],
   platforms: [{ x: 14, z: 0, w: 16, d: 4, h: 3.6 }],
@@ -30,14 +30,14 @@ export const LEVELS = [
   lamps: [[8, 30], [24, 32], [44, 30], [12, 10], [32, 10], [52, 4], [52, 22]],
   fans: [[10, 0.5], [30, 0.5], [20, 39.5], [46, 39.5]],
   items: [{ type: 'blanket', x: 33, z: 37 }],
-  quad: [10, 33, -1.57], rides: [['car', 17, 36, -1.57], ['bus', 30, 36, -1.57]],
+  quad: [10, 33, -1.57], rides: [['car', 17, 36, -1.57], ['bus', 30, 36, -1.57]], helpers: [['quad', 6, 20], ['car', 50, 37]], muster: [52, 26],
   people: [{ id: 'a', x: 9, z: 12, style: 'oldman' }, { id: 'b', x: 30, z: 20, style: 'woman' }, { id: 'c', x: 54, z: 34, style: 'crew' }, { id: 'h', x: 24, z: 20, style: 'woman' }, { id: 'i', x: 44, z: 28, style: 'child' }, { id: 'j', x: 12, z: 16, style: 'oldman' }, { id: 'k', x: 56, z: 22, style: 'man' }],
   loose: [[18, 32, 'barrel'], [19, 33, 'barrel'], [22, 22, 'crate'], [22.9, 22, 'crate'], [34, 25, 'case'], [40, 30, 'barrel'], [42, 20, 'crate'], [26, 12, 'case'], [39, 10, 'barrel'], [12, 28, 'case']],
   steps: [
     { do: 'drive', text: 'Get on the four-wheeler' },
     { do: 'rescue', ids: ['a', 'b', 'c', 'h', 'i', 'j', 'k'], x: 53, z: 4, r: 5, text: 'Drive the injured up the loading ramp (the bus seats eight)' },
   ] },
-{ name: 'Grand Staircase', floor: 'carpet', wall: 'saloon', w: 42, d: 40, h: 12, start: [21, 37, 0], bike: [24.5, 35, 0], rides: [['car', 17, 36, -1.57]],
+{ name: 'Grand Staircase', floor: 'carpet', wall: 'saloon', w: 42, d: 40, h: 12, start: [21, 37, 0], bike: [24.5, 35, 0], rides: [['car', 17, 36, -1.57]], helpers: [['car', 30, 37]], muster: [21, 30],
   walls: [[0, 28, 9, 0.6], [12, 28, 0.6, 12]],
   stairs: [{ x: 16, z: 16, w: 10, d: 11, dir: 'n', from: 0, to: 4 }, ],
   escalators: [{ x: 34, z: 10, w: 6, d: 11, dir: 'n', from: 4, to: 8 }],
@@ -65,7 +65,7 @@ export const LEVELS = [
   npcs: [{ x: 8, z: 12, kind: 'gaveup', style: 'man', to: [24, 4] }, { x: 40, z: 36, kind: 'rude', line: 'rude2', style: 'woman' }, { x: 26, z: 26, kind: 'busy', style: 'crew', to: [26, 6] }],
   people: [{ id: 'ann', x: 6, z: 4, style: 'woman', follow: true }, { id: 'joe', x: 41, z: 12, style: 'man', follow: true }, { id: 'rose', x: 7, z: 28, style: 'child', follow: true }, { id: 'kofi', x: 40, z: 20, style: 'child', follow: true }, { id: 'eli', x: 9, z: 36, style: 'oldman', follow: true }],
   steps: [
-    { do: 'gather', ids: ['ann', 'joe', 'rose', 'kofi', 'eli'], text: 'Search the cabins and help everyone up' },
+    { do: 'gather', ids: ['ann', 'joe', 'rose', 'kofi', 'eli'], text: 'Open the cabin doors to bring everyone out' },
     { do: 'zone', x: 24, z: 3, r: 4, text: 'Lead them to the far end of the corridor' },
   ] },
 { name: 'Boat Deck', rise: 0.55, floor: 'deckWood', sky: true, w: 90, d: 30, h: 5, start: [5, 15, -1.57],
@@ -75,7 +75,7 @@ export const LEVELS = [
   npcs: [{ x: 14, z: 6, kind: 'busy', style: 'crew', to: [32, 6] }, { x: 50, z: 22, kind: 'rude', line: 'rude3', style: 'man' }, { x: 40, z: 5, kind: 'gaveup', style: 'woman', to: [58, 11] }],
   lamps: [[6, 4], [20, 26], [34, 24], [46, 4], [62, 26], [76, 6], [84, 22]],
   fans: [], items: [{ type: 'blanket', x: 30, z: 26 }],
-  quad: [10, 15, -1.57], rides: [['bus', 12, 25, -1.57], ['car', 12, 8, -1.57]],
+  quad: [10, 15, -1.57], rides: [['bus', 12, 25, -1.57], ['car', 12, 8, -1.57]], helpers: [['quad', 30, 16], ['car', 60, 13]], muster: [76, 15],
   people: [{ id: 'd', x: 28, z: 4, style: 'woman' }, { id: 'e', x: 46, z: 27, style: 'child' }, { id: 'f', x: 62, z: 4, style: 'oldman' }, { id: 'g', x: 24, z: 26, style: 'man' }, { id: 'l', x: 34, z: 25, style: 'woman' }, { id: 'm', x: 48, z: 4, style: 'child' }, { id: 'n', x: 66, z: 25, style: 'oldman' }, { id: 'o', x: 72, z: 22, style: 'man' }, { id: 'p', x: 17, z: 27, style: 'crew' }],
   boat: [82, 4],
   loose: [[18, 15, 'case'], [19.2, 15.6, 'case'], [32, 13, 'barrel'], [33, 14, 'barrel'], [44, 16, 'crate'], [52, 10, 'case'], [60, 17, 'barrel'], [70, 13, 'crate']],

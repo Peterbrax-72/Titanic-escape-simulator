@@ -59,24 +59,56 @@ const cyl = (r1, r2, h, x, y, z, n = 18) => new THREE.CylinderGeometry(r1, r2, h
 const part = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
 const skin = std({ color: 0xc08a66 });
 const STYLES = { you: [0x2e3f52, 0x2a211c, 0x4a3a2a, 1], woman: [0x8c2f39, 0x5a1f28, 0x3a2418, 0.96], child: [0x3f7a5a, 0x39302a, 0x7a5a2a, 0.68], oldman: [0x5b5b60, 0x30302e, 0xd8d8d8, 0.96], crew: [0x1d2a44, 0x161c2b, 0xf0f0f0, 1.03], man: [0x7a5a34, 0x33281c, 0x2a1a10, 1] };
+const lips = std({ color: 0x8a4a40 }), cork = std({ color: 0xd8d0b8, roughness: 0.9 });
+let dressed = 0;
+// one mesh per material on each joint keeps a crowd cheap to draw
+function weld(group) {
+  const sets = new Map();
+  for (const m of group.children.filter((c) => c.isMesh)) {
+    m.updateMatrix();
+    const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+    (sets.get(m.material) || sets.set(m.material, []).get(m.material)).push(geo);
+    group.remove(m);
+  }
+  for (const [mat, list] of sets) group.add(new THREE.Mesh(mergeGeometries(list), mat));
+}
 function person(style) {
   const [c, t, h, size] = STYLES[style], coat = std({ color: c }), legs = std({ color: t }), hair = std({ color: h });
   const g = new THREE.Group(), torso = new THREE.Group(), limbs = [];
   torso.position.y = 0.82; g.add(torso);
-  part(new THREE.CapsuleGeometry(0.22, 0.42, 6, 14), coat, 0, 0.3, 0, torso);
-  part(new THREE.SphereGeometry(0.15, 20, 16), skin, 0, 0.81, 0, torso);
-  part(new THREE.SphereGeometry(0.165, 18, 10, 0, 7, 0, 1.3), hair, 0, 0.84, 0.012, torso);
-  for (const x of [-0.05, 0.05]) part(new THREE.SphereGeometry(0.018, 8, 6), MAT.dark, x, 0.81, -0.145, torso);
-  if (style === 'woman') part(new THREE.CylinderGeometry(0.22, 0.38, 0.55, 16), coat, 0, 0.72, 0, g);
-  for (const [x, y, len, mat, arm, phase] of [[-0.3, 0.56, 0.28, coat, true, 1], [0.3, 0.56, 0.28, coat, true, -1], [-0.13, 0.82, 0.37, legs, false, -1], [0.13, 0.82, 0.37, legs, false, 1]]) {
+  const ball = (r, mat, x, y, z, to, sx = 1, sy = 1, sz = 1) => part(new THREE.SphereGeometry(r, 18, 14).scale(sx, sy, sz), mat, x, y, z, to);
+  // chest, waist, shoulders and neck
+  part(new THREE.CylinderGeometry(0.24, 0.18, 0.48, 18).scale(1, 1, 0.72), coat, 0, 0.3, 0, torso);
+  ball(0.24, coat, 0, 0.53, 0, torso, 1.12, 0.6, 0.72);
+  ball(0.19, legs, 0, 0.06, 0, torso, 1, 0.7, 0.75);
+  part(new THREE.CylinderGeometry(0.065, 0.075, 0.13, 12), skin, 0, 0.69, 0, torso);
+  // head and face
+  ball(0.145, skin, 0, 0.83, 0, torso, 0.92, 1.1, 0.98);
+  ball(0.155, hair, 0, 0.87, 0.028, torso, 0.98, 0.95, 1);
+  for (const x of [-0.048, 0.048]) { ball(0.02, MAT.white, x, 0.845, -0.132, torso, 1, 0.7, 0.5); ball(0.011, MAT.dark, x, 0.845, -0.143, torso); part(box(0.055, 0.012, 0.02, 0, 0, 0), hair, x, 0.878, -0.138, torso); }
+  ball(0.022, skin, 0, 0.805, -0.145, torso, 0.8, 1.2, 1);
+  part(box(0.055, 0.012, 0.012, 0, 0, 0), lips, 0, 0.758, -0.134, torso);
+  for (const x of [-0.135, 0.135]) ball(0.03, skin, x, 0.83, 0, torso, 0.5, 1, 0.7);
+  if (style === 'woman') { ball(0.09, hair, 0, 0.86, 0.15, torso); part(new THREE.CylinderGeometry(0.21, 0.36, 0.56, 20), coat, 0, 0.62, 0, g); }
+  if (style === 'crew') { part(new THREE.CylinderGeometry(0.155, 0.14, 0.085, 18), coat, 0, 0.985, 0, torso); part(box(0.2, 0.018, 0.1, 0, 0, 0), MAT.dark, 0, 0.945, -0.15, torso); part(box(0.06, 0.035, 0.012, 0, 0, 0), MAT.brass, 0, 0.99, -0.155, torso); }
+  if (style === 'man' || style === 'oldman') { ball(0.16, legs, 0, 0.945, 0, torso, 1.05, 0.42, 1.1); part(box(0.17, 0.018, 0.09, 0, 0, 0), legs, 0, 0.93, -0.17, torso); }
+  if (style !== 'you' && style !== 'crew' && dressed++ % 2 === 0) {
+    // cork lifejacket, the kind issued aboard
+    for (const x of [-0.11, 0.11]) for (const z of [-0.18, 0.18]) for (const y of [0.26, 0.42]) part(box(0.17, 0.14, 0.06, 0, 0, 0), cork, x, y, z, torso);
+  } else {
+    for (let i = 0; i < 4; i++) ball(0.016, MAT.brass, 0, 0.16 + i * 0.11, -0.168 - i * 0.004, torso);
+  }
+  for (const [x, y, len, mat, arm, phase] of [[-0.3, 0.56, 0.28, coat, true, 1], [0.3, 0.56, 0.28, coat, true, -1], [-0.12, 0.82, 0.37, legs, false, -1], [0.12, 0.82, 0.37, legs, false, 1]]) {
     const joint = new THREE.Group(), knee = new THREE.Group(); joint.position.set(x, y, 0); knee.position.y = -len; (arm ? torso : g).add(joint); joint.add(knee);
-    const r = arm ? 0.07 : 0.095;
-    part(new THREE.CapsuleGeometry(r, len - 0.04, 4, 10), mat, 0, -len / 2, 0, joint);
-    part(new THREE.CapsuleGeometry(r * 0.9, len - 0.06, 4, 10), mat, 0, -len / 2, 0, knee);
-    if (arm) part(new THREE.SphereGeometry(0.065, 10, 8), skin, 0, -len - 0.02, 0, knee);
-    else part(new THREE.BoxGeometry(0.16, 0.1, 0.27), MAT.dark, 0, -len - 0.02, -0.06, knee);
+    const r = arm ? 0.072 : 0.098;
+    part(new THREE.CylinderGeometry(r, r * 0.82, len, 14), mat, 0, -len / 2, 0, joint); ball(r, mat, 0, 0, 0, joint);
+    ball(r * 0.82, mat, 0, 0, 0, knee); part(new THREE.CylinderGeometry(r * 0.8, r * 0.6, len - 0.04, 14), mat, 0, -len / 2 + 0.02, 0, knee);
+    if (arm) { ball(0.058, skin, 0, -len - 0.02, 0, knee, 0.8, 1.15, 0.6); ball(0.022, skin, -Math.sign(x) * 0.045, -len, -0.015, knee); }
+    else { part(new THREE.CapsuleGeometry(0.075, 0.13, 4, 10).rotateX(Math.PI / 2).scale(1, 0.75, 1), MAT.dark, 0, -len - 0.02, -0.055, knee); }
+    weld(knee); weld(joint);
     limbs.push({ joint, knee, len, x, phase, leg: !arm });
   }
+  weld(torso);
   g.scale.setScalar(size);
   return { g, torso, limbs, t: 0 };
 }
@@ -249,7 +281,12 @@ function honk() {
   for (const p of [...crowd, ...npcs]) {
     const dx = p.x - quad.x, dz = p.z - quad.z, along = dx * fx + dz * fz, across = dx * -fz + dz * fx;
     if (p.down || Math.abs(p.y - quad.y) > 1 || along < -2 || along > 16 || Math.abs(across) > 5) continue;
-    p.aside = { x: -fz * (Math.sign(across) || 1), z: fx * (Math.sign(across) || 1), t: 1.3 }; moved++;
+    if (Math.hypot(dx, dz) < 7) moved++;
+    p.aside = { x: -fz * (Math.sign(across) || 1), z: fx * (Math.sign(across) || 1), t: 1.3 };
+  }
+  for (const r of helpers) {
+    const dx = r.x - quad.x, dz = r.z - quad.z, along = dx * fx + dz * fz;
+    if (along > -2 && along < 14 && Math.abs(dx * -fz + dz * fx) < 4) r.yield = 1.3;
   }
   if (moved) speak('giveway', 4);
 }
@@ -323,8 +360,7 @@ function carFits(x, z, yaw, y) {
 function knockDown(p, dx, dz, speed) {
   p.down = 3.2; G.bumps++;
   p.p.g.rotation.y = Math.atan2(dx, dz);
-  const x = p.x + dx * speed * 0.12, z = p.z + dz * speed * 0.12;
-  if (canStand(x, z, p.y)) { p.x = x; p.z = z; p.p.g.position.x = x; p.p.g.position.z = z; }
+  p.slide = { x: dx * speed * 0.8, z: dz * speed * 0.8 };
   tone(110, 0.25, 'triangle', 0.4, 45); speak('ouch', 1, p.style); say('Careful! You knocked someone down. Slow down near people.', 3);
 }
 // returns true when something is solid enough to stop the car
@@ -366,8 +402,8 @@ function moveNpcs(dt) {
         else if (!n.counted) { n.counted = true; G.saved++; say('They made it to safety on their own feet.'); }
         n.y = floorAt(n.x, n.z);
       }
-      if (n.state === 'busy' && gap < 3 && same && !n.hush) { tell('busy', n.style); n.hush = 25; }
-      if (n.state === 'gaveup' && gap < 3.5 && same && !n.hush) { tell('gaveup', n.style); n.hush = 25; }
+      if (n.state === 'busy' && gap < 2 && same && !n.hush) { tell('busy', n.style); n.hush = 25; }
+      if (n.state === 'gaveup' && gap < 2.2 && same && !n.hush) { tell('gaveup', n.style); n.hush = 25; }
       if (n.state === 'rude') {
         g.rotation.y = Math.atan2(n.x - P.x, n.z - P.z);
         if (gap < 2 && same && !n.hush && !P.driving) {
@@ -395,7 +431,7 @@ function clearLine(ax, az, bx, bz) {
   return true;
 }
 // breadth-first route on a half-metre grid; companions can open cabin doors, so those do not count
-function route(ax, az, bx, bz) {
+function route(ax, az, bx, bz, R = 0.25) {
   const S = 0.6, shut = doors.filter((d) => d.type === 'wood' && !d.open), seen = new Map(), start = [Math.round(ax / S), Math.round(az / S)];
   shut.forEach((d) => (d.s.off = true));
   const queue = [start]; seen.set(start.join(), null);
@@ -405,7 +441,7 @@ function route(ax, az, bx, bz) {
     if (Math.hypot(c[0] * S - bx, c[1] * S - bz) < 0.9) { end = c; break; }
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const n = [c[0] + dx, c[1] + dz], key = n.join();
-      if (seen.has(key) || !canStand(n[0] * S, n[1] * S, y, 0.25)) continue;
+      if (seen.has(key) || !canStand(n[0] * S, n[1] * S, y, R)) continue;
       seen.set(key, c); queue.push(n);
     }
   }
@@ -414,6 +450,15 @@ function route(ax, az, bx, bz) {
   const path = [];
   for (let c = end; c; c = seen.get(c.join())) path.unshift([c[0] * S, c[1] * S]);
   return path.slice(1);
+}
+function summon(d) {
+  const inside = (q) => d.type === 'wood' && d.axis === 'z' && Math.sign(q.x - d.cx) === Math.sign(d.cx - L.w / 2) && Math.abs(q.z - d.cz) < 4.5 && Math.abs((q.y || 0) - d.y) < 1;
+  const out = people.filter((q) => q.follow && q.state === 'waiting' && inside(q));
+  for (const q of out) { q.state = 'following'; q.think = 0; }
+  for (const n of npcs.filter((q) => q.state === 'gaveup' && !q.down && inside(q))) { rouse(n, true); out.push(n); }
+  if (!out.length) return;
+  speak('coming', 3);
+  say(out.length > 1 ? `${out.length} people are coming with you.` : `${PEOPLE_NAMES[out[0].id] || 'A passenger'} is coming with you.`, 2.5);
 }
 function walk(p, tx, tz, speed, dt) {
   const g = p.p.g;
@@ -424,14 +469,14 @@ function walk(p, tx, tz, speed, dt) {
   if (d < 0.3) { p.path.shift(); return true; }
   const m = Math.min(d, speed * dt);
   p.x += dx / d * m; p.z += dz / d * m; p.y = floorAt(p.x, p.z); g.rotation.y = Math.atan2(-dx, -dz);
-  for (const door of doors) if (door.type === 'wood' && !door.open && Math.hypot(door.cx - p.x, door.cz - p.z) < 1.6) { door.open = true; door.s.off = true; door.dir = (door.axis === 'z' ? p.x < door.cx : p.z > door.cz) ? 1 : -1; tone(190, 0.4, 'sawtooth', 0.05, 75); }
+  for (const door of doors) if (door.type === 'wood' && !door.open && Math.hypot(door.cx - p.x, door.cz - p.z) < 1.6) { door.open = true; door.s.off = true; door.dir = (door.axis === 'z' ? p.x < door.cx : p.z > door.cz) ? 1 : -1; tone(190, 0.4, 'sawtooth', 0.05, 75); summon(door); }
   return true;
 }
 const STRONG = ['man', 'woman', 'oldman'];
-function rouse(n) {
+function rouse(n, quiet) {
   npcs.splice(npcs.indexOf(n), 1);
   people.push(Object.assign(n, { id: 'extra' + people.length, follow: true, state: 'following' }));
-  speak('roused', 0, n.style);
+  if (!quiet) speak('roused', 0, n.style);
 }
 function comeHere(p) {
   // put them just behind you when they cannot find a way
@@ -464,7 +509,7 @@ function companions(dt) {
       const free = [...people.filter((q) => q.follow && q.state === 'waiting'), ...npcs.filter((n) => n.state === 'gaveup')]
         .filter((q) => Math.hypot(q.x - P.x, q.z - P.z) < 26 && Math.abs(q.y - p.y) < 1 && !people.some((h) => h.task === q));
       free.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-      if (free[0]) { p.task = free[0]; p.think = 0; p.lost = 0; speak('helper', 12); }
+      if (free[0]) { p.task = free[0]; p.think = 0; p.lost = 0; if (Math.hypot(p.x - P.x, p.z - P.z) < 4) speak('helper', 12); }
     }
     let walking = false;
     const t = p.task;
@@ -485,7 +530,7 @@ function companions(dt) {
   }
 }
 /* ---------- panic aboard ---------- */
-let crowd = [], planks = [], sparks, joltIn = 6, jolt = 0, alarmIn = 2, shoutIn = 3;
+let crowd = [], planks = [], sparks, joltIn = 20, jolt = 0, minute = 0, wail = 0, chatIn = 3;
 const alarmLight = new THREE.PointLight(0xff2a14, 0, 28, 1.4); scene.add(alarmLight);
 const SPARKS = 90;
 function spot(near, far) {
@@ -496,7 +541,7 @@ function spot(near, far) {
   return null;
 }
 function buildChaos() {
-  crowd = []; planks = []; joltIn = 6; jolt = 0; alarmIn = 2; shoutIn = 3; sparks = null;
+  crowd = []; planks = []; joltIn = 20; jolt = 0; wail = 0; sparks = null;
   if (L.sea) return;
   const styles = ['man', 'woman', 'man', 'woman', 'child', 'oldman', 'crew'];
   [P.x, P.z] = [L.start[0], L.start[1]];
@@ -511,17 +556,26 @@ function buildChaos() {
   sparks = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffb347, size: 0.09 }));
   sparks.frustumCulled = false; sparks.userData.v = new Float32Array(SPARKS * 3); world.add(sparks);
 }
-function shout(name, loud) {
-  const clip = clips[name];
-  if (!ac || !clip || loud <= 0.02) return;
-  const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = clip; g.gain.value = loud; src.connect(g); g.connect(master); src.start();
+// a slow rising and falling wail, like a hand-cranked ship's siren
+function siren() {
+  wail = 6;
+  if (!ac) return;
+  const t = ac.currentTime, o = ac.createOscillator(), o2 = ac.createOscillator(), soft = ac.createBiquadFilter(), g = ac.createGain();
+  o.type = 'sawtooth'; o2.type = 'triangle'; soft.type = 'lowpass'; soft.frequency.value = 1400;
+  for (const [osc, k] of [[o, 1], [o2, 1.5]]) {
+    osc.frequency.setValueAtTime(220 * k, t);
+    for (let i = 0; i < 2; i++) { osc.frequency.linearRampToValueAtTime(620 * k, t + i * 3 + 1.6); osc.frequency.linearRampToValueAtTime(240 * k, t + i * 3 + 3); }
+    osc.connect(soft); osc.start(t); osc.stop(t + 6);
+  }
+  g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.8); g.gain.setValueAtTime(0.09, t + 4.6); g.gain.linearRampToValueAtTime(0.001, t + 6);
+  soft.connect(g); g.connect(master);
 }
 function lurch() {
   jolt = 1.4; if (quad && P.driving) quad.shake = 0.3;
-  tone(46, 1.6, 'sawtooth', 0.32, 20); tone(130, 0.9, 'square', 0.05, 40);
+  tone(46, 1.4, 'sawtooth', 0.18, 20);
   // timbers break loose and crash down around you
-  for (let i = 0; i < 4; i++) {
-    const at = spot(1.5, 11); if (!at) continue;
+  for (let i = 0; i < 2; i++) {
+    const at = spot(2.5, 12); if (!at) continue;
     let o = planks.length >= 20 ? planks.shift() : null;
     if (!o) { o = { m: part(box(1.2 + Math.random(), 0.09, 0.2, 0, 0, 0), MAT.wood, 0, 0, 0, world) }; o.m.castShadow = true; }
     o.floor = floorAt(...at); o.v = 0; o.spin = 2 + Math.random() * 4; o.done = false;
@@ -536,28 +590,32 @@ function lurch() {
       v.set([(Math.random() - 0.5) * 5, Math.random() * 3, (Math.random() - 0.5) * 5], i * 3);
     }
   }
-  if (Math.random() < 0.6) shout('panic_' + (1 + Math.floor(Math.random() * 10)), 0.8);
 }
 function chaos(dt) {
   if (L.sea) { alarmLight.intensity = 0; return; }
-  if ((joltIn -= dt) < 0) { joltIn = 8 + Math.random() * 7; lurch(); }
+  if ((joltIn -= dt) < 0) { joltIn = 28 + Math.random() * 20; lurch(); }
   jolt = Math.max(0, jolt - dt);
-  if ((alarmIn -= dt) < 0) { alarmIn = 3.2; tone(690, 0.45, 'square', 0.025); setTimeout(() => tone(520, 0.45, 'square', 0.025), 450); }
+  const now = Math.floor(G.t / 60);
+  if (now > minute) siren();
+  minute = now; wail = Math.max(0, wail - dt);
   alarmLight.position.set(P.x, P.y + 4.5, P.z - 3);
-  alarmLight.intensity = Math.max(0, Math.sin(G.t * 3.9)) * (L.sky ? 8 : 22);
-  if ((shoutIn -= dt) < 0) {
-    shoutIn = 2.2 + Math.random() * 3;
-    const c = crowd[Math.floor(Math.random() * crowd.length)];
+  alarmLight.intensity = wail > 0 ? Math.max(0, Math.sin(G.t * 3.9)) * (L.sky ? 6 : 14) : 0;
+  // a passenger speaks only when you come right up to them on foot
+  chatIn = Math.max(0, chatIn - dt);
+  if (!chatIn && !P.driving && !talking) {
+    const c = crowd.find((q) => !q.down && Math.abs(q.y - P.y) < 1 && Math.hypot(q.x - P.x, q.z - P.z) < 1.8);
     if (c) {
       const kind = c.style === 'child' ? [3] : c.style === 'woman' ? [1, 6, 8, 10] : c.style === 'crew' ? [4, 9] : [2, 5, 7];
-      shout('panic_' + kind[Math.floor(Math.random() * kind.length)], 0.75 * (1 - Math.hypot(c.x - P.x, c.z - P.z) / 30));
+      speak('panic_' + kind[Math.floor(Math.random() * kind.length)]); chatIn = 14;
+      c.p.g.rotation.y = Math.atan2(c.x - P.x, c.z - P.z); c.pause = 2.5;
     }
   }
   const speed = P.driving && quad ? Math.abs(quad.v) : 0;
   for (const c of crowd) {
     const g = c.p.g, gap = Math.hypot(c.x - P.x, c.z - P.z), same = Math.abs(c.y - P.y) < 1.2;
     let walking = false;
-    if (!c.down) {
+    if (c.pause > 0) c.pause -= dt;
+    else if (!c.down) {
       let dx = c.to[0] - c.x, dz = c.to[1] - c.z, pace = c.speed;
       // get out of the way of anything driving at them
       if (giveWay(c, dt)) walking = true;
@@ -587,6 +645,186 @@ function chaos(dt) {
     sparks.geometry.attributes.position.needsUpdate = true;
   }
 }
+function bodies(dt) {
+  const all = [...crowd, ...npcs, ...people.filter((p) => p.state === 'following' && !p.riding)];
+  for (const p of all) {
+    if (!p.slide) continue;
+    const x = p.x + p.slide.x * dt, z = p.z + p.slide.z * dt;
+    if (canStand(x, z, p.y, 0.3)) { p.x = x; p.z = z; p.y = floorAt(x, z); } else { p.slide.x *= -0.3; p.slide.z *= -0.3; }
+    const drag = Math.max(0, 1 - dt * 5); p.slide.x *= drag; p.slide.z *= drag;
+    p.p.g.position.x = p.x; p.p.g.position.z = p.z;
+    if (Math.hypot(p.slide.x, p.slide.z) < 0.15) p.slide = null;
+  }
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], b = all[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+    if (d >= 0.55 || Math.abs(a.y - b.y) > 0.8) continue;
+    const ux = d ? dx / d : 1, uz = d ? dz / d : 0, k = (0.55 - d) / 2;
+    for (const [q, way] of [[a, -1], [b, 1]]) {
+      const x = q.x + ux * k * way, z = q.z + uz * k * way;
+      if (canStand(x, z, q.y, 0.3)) { q.x = x; q.z = z; q.p.g.position.x = x; q.p.g.position.z = z; }
+    }
+  }
+  // cargo bumps cargo and passes its speed on
+  for (const a of debris) {
+    if (!a.s.off) continue;
+    for (const b of debris) {
+      if (a === b) continue;
+      const dx = b.g.position.x - a.g.position.x, dz = b.g.position.z - a.g.position.z, d = Math.hypot(dx, dz);
+      if (d >= 0.85 || Math.abs(b.g.position.y - a.g.position.y) > 0.9) continue;
+      const ux = d ? dx / d : 1, uz = d ? dz / d : 0, hit = ((a.vx || 0) - (b.vx || 0)) * ux + ((a.vz || 0) - (b.vz || 0)) * uz;
+      if (hit <= 0) continue;
+      if (!b.s.off) { b.s.off = true; b.vx = b.vz = b.vy = b.spin = 0; }
+      a.vx -= ux * hit * 0.6; a.vz -= uz * hit * 0.6; b.vx += ux * hit * 0.6; b.vz += uz * hit * 0.6; b.spin += hit * 0.5;
+    }
+  }
+}
+let helpers = [], rescuers = [], swimmers = [];
+function buildHelpers() {
+  helpers = [];
+  for (const [kind, x, z] of L.helpers || []) {
+    const spec = SPECS[kind], r = { ...spec.make(), ...spec, kind, x, z, y: floorAt(x, z), yaw: 0, v: 0, solids: [], riders: [], path: null, rest: 1 };
+    r.driver = person('crew'); shade(r.driver.g); r.g.rotation.order = 'YXZ'; world.add(r.g, r.driver.g); helpers.push(r); park(r); seatHelper(r, 0);
+  }
+}
+function seatHelper(r, dt) {
+  r.g.position.set(r.x, r.y, r.z); r.g.rotation.y = r.yaw;
+  ride(r.driver, r);
+  r.riders.forEach((c, i) => {
+    const at = new THREE.Vector3(...r.slots[i]).applyMatrix4(r.g.matrixWorld);
+    c.x = at.x; c.z = at.z; c.p.g.position.copy(at); c.p.g.rotation.set(0, r.yaw, 0); animate(c.p, dt, false, true);
+  });
+}
+function helperCars(dt) {
+  for (const r of helpers) {
+    const fx = -Math.sin(r.yaw), fz = -Math.cos(r.yaw);
+    const full = r.riders.length >= Math.min(2, r.cap);
+    // drivers give way to you: they pull clear when you are on top of them or sound the horn
+    const gap = Math.hypot(r.x - P.x, r.z - P.z);
+    r.yield = Math.max(0, (r.yield || 0) - dt);
+    if (gap < (P.driving ? (quad.kind === 'bus' ? 5.6 : 4) : 1.9) || r.yield) {
+      r.solids.forEach((o) => (o.off = true));
+      const away = Math.atan2(r.z - P.z, r.x - P.x);
+      for (const turn of [0, 0.9, -0.9, 1.7, -1.7]) {
+        const x = r.x + Math.cos(away + turn) * 3.5 * dt, z = r.z + Math.sin(away + turn) * 3.5 * dt;
+        if (canStand(x, z, r.y, 0.7)) { r.x = x; r.z = z; r.y = floorAt(x, z); break; }
+      }
+      r.path = null; r.rest = 0.8; park(r); seatHelper(r, dt);
+      const under = !P.driving && r.solids.some((o) => P.x > o.x - 0.36 && P.x < o.x + o.w + 0.36 && P.z > o.z - 0.36 && P.z < o.z + o.d + 0.36);
+      r.solids.forEach((o) => (o.off = under));
+      continue;
+    }
+    if (!r.path && (r.rest -= dt) <= 0) {
+      r.rest = 2;
+      r.solids.forEach((o) => (o.off = true));
+      const free = full ? [] : crowd.filter((c) => !c.rode && !c.down && c.y < 0.5).sort((a, b) => Math.hypot(a.x - r.x, a.z - r.z) - Math.hypot(b.x - r.x, b.z - r.z));
+      r.fare = full ? null : free[0];
+      const bay = L.muster && [L.muster[0] + helpers.indexOf(r) * 2.6, L.muster[1]];
+      const to = r.fare ? [r.fare.x, r.fare.z] : r.riders.length ? bay : null;
+      if (to) r.path = route(r.x, r.z, ...to, 0.75);
+      if (!r.path && r.fare) r.fare.rode = true;
+      park(r);
+    }
+    let speed = 0;
+    if (r.path?.length) {
+      const [x, z] = r.path[0], dx = x - r.x, dz = z - r.z, d = Math.hypot(dx, dz);
+      // wait for anyone in front, on foot or driving
+      const inWay = (q) => { const a = (q.x - r.x) * fx + (q.z - r.z) * fz, b = Math.abs((q.x - r.x) * -fz + (q.z - r.z) * fx); return Math.abs((q.y || 0) - r.y) < 1 && a > 0 && a < 3.4 && b < 1.6; };
+      // ask bystanders to step aside; stop for you and for the injured, and find another way if it takes too long
+      for (const n of npcs) if (inWay(n) && !n.aside) n.aside = { x: -fz, z: fx, t: 0.7 };
+      // never roll into you from any side, nor into another driver
+      const close = Math.hypot(P.x - r.x, P.z - r.z) < (P.driving ? (quad.kind === 'bus' ? 5.5 : 3.4) : 2.4);
+      const blocked = close || inWay(P) || people.some((q) => q.state === 'waiting' && inWay(q)) || helpers.some((o) => o !== r && inWay(o) && helpers.indexOf(o) < helpers.indexOf(r));
+      r.held = blocked ? (r.held || 0) + dt : 0;
+      if (r.held > 4) { r.path = null; r.rest = 1; r.held = 0; park(r); seatHelper(r, dt); continue; }
+      const turn = Math.atan2(Math.sin(Math.atan2(-dx, -dz) - r.yaw), Math.cos(Math.atan2(-dx, -dz) - r.yaw));
+      r.v += ((blocked ? 0 : Math.abs(turn) > 0.9 ? 1.5 : 4) - r.v) * Math.min(1, dt * 3);
+      speed = r.v;
+      r.yaw += clamp(turn, -3 * dt, 3 * dt);
+      const step = Math.min(d, speed * dt);
+      if (d > 0.01) { r.x += dx / d * step; r.z += dz / d * step; r.y = floorAt(r.x, r.z); }
+      if (d < 0.4) r.path.shift();
+      for (const c of crowd) if (!c.rode && Math.hypot(c.x - r.x, c.z - r.z) < 1.6) { c.aside = { x: -fz, z: fx, t: 0.5 }; }
+      const c = r.fare;
+      if (c && Math.hypot(c.x - r.x, c.z - r.z) < 14) c.pause = 0.5;
+      if (c && !full && Math.hypot(c.x - r.x, c.z - r.z) < 2.6) { c.rode = true; r.riders.push(c); crowd.splice(crowd.indexOf(c), 1); r.path = null; r.rest = 1.5; }
+      park(r);
+    } else if (r.path) {
+      r.path = null; r.rest = 2;
+      if (r.riders.length && L.muster && Math.hypot(r.x - L.muster[0], r.z - L.muster[1]) < 6) {
+        // passengers step down at the muster point and wait there
+        r.riders.splice(0).forEach((c, i) => { c.x = L.muster[0] + (i - 0.5) * 0.9; c.z = L.muster[1] + 1.2 + Math.random(); c.y = floorAt(c.x, c.z); c.p.g.position.set(c.x, c.y, c.z); animate(c.p, 0, false); c.p.limbs.forEach((l) => { l.joint.rotation.set(0, 0, 0); l.knee.rotation.set(0, 0, 0); }); });
+      }
+    }
+    for (const w of r.wheels) w.rotation.x -= speed * dt / r.wr;
+    seatHelper(r, dt);
+    const pinned = !P.driving && r.solids.some((o) => P.x > o.x - 0.36 && P.x < o.x + o.w + 0.36 && P.z > o.z - 0.36 && P.z < o.z + o.d + 0.36);
+    r.solids.forEach((o) => (o.off = pinned));
+  }
+}
+
+/* boats pulling people out of the water */
+const foam = new THREE.MeshBasicMaterial({ color: 0xcfe8ee, transparent: true, opacity: 0.28, depthWrite: false });
+function rower() {
+  const b = { ...makeBoat(), oars: [], crew: [], saved: [], v: 0, yaw: 0 };
+  for (const side of [-1, 1]) {
+    const oar = new THREE.Group(); oar.position.set(side * 1.5, 1.0, 0.3); b.body.add(oar);
+    part(box(2.6, 0.07, 0.09, side * 1.2, 0, 0), MAT.crate, 0, 0, 0, oar); part(box(0.6, 0.04, 0.32, side * 2.6, 0, 0), MAT.crate, 0, 0, 0, oar);
+    b.oars.push(oar);
+    const p = person('crew'); p.g.position.set(side * 0.6, 0.3, 0.6); b.body.add(p.g); animate(p, 0, false, true); shade(p.g);
+  }
+  part(new THREE.CircleGeometry(1.4, 3).rotateX(-Math.PI / 2).scale(0.8, 1, 2.2), foam, 0, 0.12, 4.6, b.body);
+  world.add(b.g);
+  return b;
+}
+function place(o) {
+  for (let i = 0; i < 30; i++) {
+    if (L.sea) { o.x = 6 + Math.random() * (L.w - 12); o.z = 40 + Math.random() * (L.d - 60); }
+    else { o.x = 5 + Math.random() * (L.w - 10); o.z = Math.random() < 0.5 ? -7 - Math.random() * 16 : L.d + 7 + Math.random() * 16; }
+    if (!(L.bergs || []).some(([x, z, r]) => Math.hypot(o.x - x, o.z - z) < r + 3)) return;
+  }
+}
+function buildRescue() {
+  rescuers = []; swimmers = [];
+  if (!L.sky) return;
+  for (let i = 0; i < 4; i++) { const b = rower(); place(b); if (!L.sea) b.z = i % 2 ? -12 : L.d + 12; rescuers.push(b); }
+  for (let i = 0; i < 16; i++) {
+    const p = person(['man', 'woman', 'oldman', 'child'][i % 4]); world.add(p.g);
+    const w = { p, x: 0, z: 0, phase: Math.random() * 7 }; place(w); swimmers.push(w);
+  }
+}
+function seaRescue(dt) {
+  for (const w of swimmers) {
+    w.p.g.position.set(w.x, G.water - 1.22 + Math.sin(G.t * 2 + w.phase) * 0.09, w.z);
+    w.p.g.rotation.y = w.phase;
+    w.p.limbs.slice(0, 2).forEach((l, i) => l.joint.rotation.set(2.5 + Math.sin(G.t * 5 + w.phase + i * 2) * 0.6, 0, 0));
+  }
+  for (const b of rescuers) {
+    b.x ??= 0;
+    const full = b.saved.length >= 4;
+    if (!full && !swimmers.includes(b.mark)) b.mark = swimmers.filter((w) => !rescuers.some((o) => o !== b && o.mark === w) && (L.sea || (w.z < 0) === (b.z < 0))).sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z))[0];
+    const to = full ? { x: L.sea ? L.w / 2 + (b.x < L.w / 2 ? -9 : 9) : L.w + 25, z: L.sea ? 14 : b.z } : b.mark;
+    if (to) {
+      let dx = to.x - b.x, dz = to.z - b.z;
+      const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+      // give ice, other boats and you a wide berth
+      const others = [...(L.bergs || []).map(([x, z, r]) => [x, z, r + 3.5]), ...rescuers.filter((o) => o !== b).map((o) => [o.x, o.z, 5]), ...(quad?.boat ? [[quad.x, quad.z, 6]] : [])];
+      for (const [x, z, r] of others) { const ax = b.x - x, az = b.z - z, k = Math.hypot(ax, az); if (k < r) { dx += ax / (k || 1) * 1.6; dz += az / (k || 1) * 1.6; } }
+      const want = Math.atan2(-dx, -dz), turn = Math.atan2(Math.sin(want - b.yaw), Math.cos(want - b.yaw));
+      b.yaw += clamp(turn, -1.2 * dt, 1.2 * dt);
+      const stroke = 0.65 + 0.35 * Math.max(0, Math.sin(G.t * 3));
+      b.v += ((d < 2.6 ? 0.4 : 3.2 * stroke) - b.v) * Math.min(1, dt * 1.5);
+      b.x -= Math.sin(b.yaw) * b.v * dt; b.z -= Math.cos(b.yaw) * b.v * dt;
+      if (!full && b.mark && d < 3.6) {
+        const p = person(['woman', 'man', 'child', 'oldman'][b.saved.length]); p.g.position.set(b.saved.length % 2 ? 0.55 : -0.55, 0.3, -1.3 + Math.floor(b.saved.length / 2) * 0.8); b.body.add(p.g); animate(p, 0, false, true); b.saved.push(p);
+        place(b.mark); b.mark = null;
+      }
+      if (full && d < 5) { b.saved.splice(0).forEach((p) => b.body.remove(p.g)); }
+    }
+    b.g.position.set(b.x, G.water - 0.3, b.z); b.g.rotation.y = b.yaw;
+    b.body.rotation.z = Math.sin(G.t * 1.3 + b.x) * 0.04; b.body.rotation.x = Math.sin(G.t * 1.7 + b.z) * 0.025;
+    b.oars.forEach((o, i) => { const side = i ? 1 : -1; o.rotation.set(0, Math.sin(G.t * 3) * 0.5 * side, side * (Math.cos(G.t * 3) * 0.16 - 0.14)); });
+  }
+}
 function moveDebris(dt) {
   for (const o of debris) {
     if (!o.s.off) continue;
@@ -609,7 +847,15 @@ function moveDebris(dt) {
 // icebergs, an island with a lit jetty, the sinking ship behind, and the people you saved
 function buildSea() {
   const berg = (x, z, r) => {
-    const m = part(new THREE.IcosahedronGeometry(r, 1), MAT.ice, x, r * 0.15, z, world); m.rotation.set(rnd() * 3, rnd() * 3, 0);
+    // jagged peaks: push every point of a fine sphere in or out by its own direction, so seams stay closed
+    const geo = new THREE.IcosahedronGeometry(r, 3), at = geo.attributes.position, v = new THREE.Vector3(), seed = rnd() * 9;
+    for (let i = 0; i < at.count; i++) {
+      v.fromBufferAttribute(at, i); const n = v.clone().normalize();
+      const k = 1 + 0.22 * Math.sin(n.x * 5 + seed) * Math.sin(n.z * 4 - seed) + 0.14 * Math.sin((n.x + n.y * 2 - n.z) * 9 + seed) + 0.3 * Math.max(0, n.y) ** 3 * Math.abs(Math.sin(n.x * 7 + n.z * 6));
+      at.setXYZ(i, v.x * k, v.y * k * (n.y > 0 ? 1.15 : 0.6), v.z * k);
+    }
+    geo.computeVertexNormals();
+    const m = part(geo, MAT.ice, x, r * 0.1, z, world); m.rotation.y = rnd() * 6;
     solids.push({ x: x - r * 0.75, z: z - r * 0.75, w: r * 1.5, d: r * 1.5, y0: 0, y1: 99 });
   };
   for (const [x, z, r] of L.bergs) berg(x, z, r);
@@ -638,7 +884,7 @@ function buildLevel(n) {
   if (world) { scene.remove(world); world.traverse((o) => o.geometry?.dispose()); }
   world = new THREE.Group(); scene.add(world);
   solids = []; lamps = []; items = []; doors = []; people = []; fans = []; quad = null; ceiling = null; seats = []; trail = [];
-  P.key = false; P.driving = false; P.vy = 0; P.ground = true;
+  P.key = false; P.driving = false; P.vy = P.vx = P.vz = 0; P.ground = true;
   const batch = new Map();
   const add = (mat, geo) => { (batch.get(mat) || batch.set(mat, []).get(mat)).push(geo); };
   const block = (x, z, w, d, y0 = 0, y1 = 99) => { const s = { x, z, w, d, y0, y1 }; solids.push(s); return s; };
@@ -816,6 +1062,7 @@ function buildLevel(n) {
   scene.fog.color.copy(scene.background); scene.fog.density = L.sky ? 0.009 : 0.012;
   hemi.intensity = L.sky ? 0.6 : 0.75; moon.intensity = L.sky ? 1.3 : 0; waterU.deck.value = L.sky ? 1 : 0;
   buildChaos();
+  buildHelpers(); buildRescue();
   G.step = 0; G.called = 0; G.water = L.sea ? -0.05 : -1; $('deckName').textContent = L.name; showGoal();
 }
 
@@ -944,10 +1191,11 @@ function hush() {
   if (voice) { voice.onended = null; try { voice.stop(); } catch {} voice = null; }
 }
 // your replies come on their own after someone speaks to you
-const REPLY = { locked: 'yLocked', mary: 'yMary', tom: 'yTom', follow: 'yFollow', seatman: 'ySeat', seatwoman: 'ySeat', seatchild: 'ySeat', ouch: 'ySorry', busy: 'yBusy', gaveup: 'yGaveup', rude1: 'yRude1', rude2: 'yRude2', rude3: 'yRude3', ann: 'yCabin', rose: 'yCabin', kofi: 'yCabin', land: 'yLand' };
+const REPLY = { locked: 'yLocked', mary: 'yMary', tom: 'yTom', follow: 'yFollow', seatman: 'ySeat', seatwoman: 'ySeat', seatchild: 'ySeat', ouch: 'ySorry', busy: 'yBusy', gaveup: 'yGaveup', rude1: 'yRude1', rude2: 'yRude2', rude3: 'yRude3', swim: 'ySwim', ann: 'yCabin', rose: 'yCabin', kofi: 'yCabin', land: 'yLand' };
 const POOL = {}, last = {};
 for (const key in VOICES) (POOL[key.split('_')[0]] ||= []).push(key);
 function pick(name, style) {
+  if (name.startsWith('panic_')) return name;
   const list = POOL[style === 'woman' && POOL[name + 'W'] ? name + 'W' : name] || [name];
   const free = list.filter((k) => k !== last[name]);
   return (last[name] = (free.length ? free : list)[Math.floor(Math.random() * (free.length || list.length))]);
@@ -957,7 +1205,8 @@ function speak(name, gap = 0, style) {
   // never queue up a long backlog of chatter
   if (chat.length > 3) return;
   said[name] = G.t; chat.push(pick(name, style));
-  if (REPLY[name]) chat.push(pick(REPLY[name]));
+  const back = REPLY[name] || (name.startsWith('panic') && 'yPanic');
+  if (back) chat.push(pick(back));
   pump();
 }
 const tell = (name, style) => speak(name, 0, style);
@@ -965,13 +1214,17 @@ function arrive() { queue = level === 0 ? INTRO.slice() : [NOTES[level]]; msgT =
 
 /* ---------- using things ---------- */
 const PEOPLE_NAMES = { mary: 'Mary', tom: 'Tom', ann: 'Ann', joe: 'Joe', rose: 'Rose', kofi: 'Kofi', eli: 'Old Eli' };
+function swimmer() {
+  const w = swimmers.find((q) => Math.hypot(q.x - quad.x, q.z - quad.z) < 6);
+  return w ? { kind: 'swim', o: w, x: w.x, z: w.z, y: G.water - 0.6, name: 'Swimmer', act: 'Pull aboard' } : null;
+}
 function target() {
   if (P.driving) {
     const h = people.find((q) => q.follow && q.state === 'waiting' && !q.down && Math.hypot(q.x - P.x, q.z - P.z) < quad.reach && Math.abs(q.y - P.y) < 1);
     if (h) return { kind: 'help', o: h, x: h.x, z: h.z, y: h.y, name: PEOPLE_NAMES[h.id], act: 'Help up' };
     const p = people.find((q) => q.state === 'waiting' && !q.down && Math.hypot(q.x - P.x, q.z - P.z) < quad.reach && Math.abs(q.y - P.y) < 1);
     return p ? { kind: 'seat', o: p, x: p.x, z: p.z, y: p.y, name: 'Injured passenger', act: seats.length < quad.cap ? 'Take aboard' : 'No seat free' }
-      : quad.boat ? null : { kind: 'off', x: P.x, z: P.z, y: P.y, name: quad.name, act: 'Get off', quiet: true };
+      : quad.boat ? swimmer() : { kind: 'off', x: P.x, z: P.z, y: P.y, name: quad.name, act: 'Get off', quiet: true };
   }
   const all = [];
   for (const i of items) if (!i.used && i.type === 'lever') all.push({ kind: 'item', o: i, x: i.x, z: i.z, y: i.y, name: { key: 'Crew key', belt: 'Lifebelt', blanket: 'Blanket', lever: 'Lever' }[i.type], act: { key: 'Take', belt: 'Wear', blanket: 'Wrap up', lever: 'Pull' }[i.type] });
@@ -1017,6 +1270,7 @@ function interact() {
     if (o.open && Math.hypot(o.cx - P.x, o.cz - P.z) < 1.6) return say('Step back from the doorway to close it.', 2);
     o.open = !o.open; o.s.off = o.open; if (o.open) o.dir = (o.axis === 'z' ? P.x < o.cx : P.z > o.cz) ? 1 : -1;
     tone(190, 0.45, 'sawtooth', 0.07, 75); tone(70, 0.2, 'triangle', 0.3, 45);
+    if (o.open) summon(o);
   }
   if (t.kind === 'item') take(o);
   if (t.kind === 'help') { o.state = 'following'; tell(o.id); }
@@ -1036,6 +1290,10 @@ function interact() {
     say('No room to get off here.');
   }
   if (t.kind === 'board') nextLevel();
+  if (t.kind === 'swim') {
+    const p = person('man'), i = quad.seats.push(p) - 1; p.g.position.set(i % 2 ? 0.45 : -0.45, 0.3, 1.9 - Math.floor(i / 2) * 0.45); quad.body.add(p.g); animate(p, 0, false, true);
+    place(o); G.saved++; speak('swim'); say('Pulled aboard.', 2); if (quad.seats.length >= 6) swimmers = swimmers.filter((q) => q !== o);
+  }
 }
 
 /* ---------- camera ---------- */
@@ -1150,11 +1408,13 @@ function update(dt) {
     // gather speed gradually, brake hard, and coast when the pedal is released
     quad.v += clamp(want - quad.v, -1, 1) * Math.min(Math.abs(want - quad.v), (brake ? 16 : f ? (f * quad.v < 0 ? 13 : 6.5) : 3.5) * dt);
     quad.angle += (-s * 0.5 - quad.angle) * Math.min(1, dt * 8);
-    const yaw = quad.yaw + quad.angle * clamp(quad.v / 2.6, -1.6, 1.6) * 1.9 * quad.turn * dt;
+    const yaw = quad.yaw + quad.angle * clamp(quad.v / 2.6, -1.6, 1.6) * 1.9 * quad.turn / (1 + Math.max(0, Math.abs(quad.v) - 5) * 0.08) * dt;
     if (carFits(quad.x, quad.z, yaw, quad.y)) { P.yaw += yaw - quad.yaw; quad.yaw = yaw; }
     const x = quad.x - Math.sin(quad.yaw) * quad.v * dt, z = quad.z - Math.cos(quad.yaw) * quad.v * dt;
     if (carHits()) quad.v = 0;
     else if (carFits(x, z, quad.yaw, quad.y)) { quad.x = x; quad.z = z; }
+    // already scraping a post: let the vehicle pull away from it
+    else if (!carFits(quad.x, quad.z, quad.yaw, quad.y) && carFits(quad.x + (x - quad.x) * 20, quad.z + (z - quad.z) * 20, quad.yaw, quad.y)) { quad.x = x; quad.z = z; }
     else if (Math.abs(x - quad.x) > Math.abs(z - quad.z) * 0.35 && carFits(x, quad.z, quad.yaw, quad.y)) { quad.x = x; quad.v *= 1 - dt * 1.5; }
     else if (Math.abs(z - quad.z) > Math.abs(x - quad.x) * 0.35 && carFits(quad.x, z, quad.yaw, quad.y)) { quad.z = z; quad.v *= 1 - dt * 1.5; }
     else {
@@ -1175,9 +1435,11 @@ function update(dt) {
     run = moving && (keys.ShiftLeft || keys.ShiftRight) && P.stamina > 1;
     const wade = depth > 1.1 ? (P.belt ? 0.75 : 0.55) : depth > 0.35 ? 0.75 : 1;
     const sp = (run ? 7 : 4.2) * wade * dt / (Math.hypot(f, s) || 1);
-    const dx = (-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * sp, dz = (-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * sp;
-    if (canWalk(P.x + dx, P.z)) P.x += dx;
-    if (canWalk(P.x, P.z + dz)) P.z += dz;
+    const ease = Math.min(1, dt * (P.ground ? 16 : 3));
+    P.vx += ((-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * sp / dt - P.vx) * ease; P.vz += ((-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * sp / dt - P.vz) * ease;
+    const dx = P.vx * dt, dz = P.vz * dt;
+    if (canWalk(P.x + dx, P.z)) P.x += dx; else P.vx = 0;
+    if (canWalk(P.x, P.z + dz)) P.z += dz; else P.vz = 0;
     stepT -= dt;
     if (moving && P.ground && stepT < 0) { stepT = run ? 0.3 : 0.45; tone(depth > 0.1 ? 320 : 95, 0.09, depth > 0.1 ? 'sine' : 'triangle', 0.08, depth > 0.1 ? 90 : 60); }
   }
@@ -1212,7 +1474,7 @@ function update(dt) {
   animate(me, dt, moving, P.driving);
   if (P.driving && !quad.boat) ride(me, quad);
   if (!P.ground && !P.driving) me.limbs.forEach((l) => (l.joint.rotation.x = l.leg ? 0.7 * l.phase : -2.2));
-  if (P.driving) seats.forEach((p, i) => {
+  if (P.driving && !quad.boat) seats.forEach((p, i) => {
     const at = new THREE.Vector3(...quad.slots[i]).applyMatrix4(quad.g.matrixWorld);
     p.x = at.x; p.z = at.z; p.y = quad.y;
     p.p.g.position.copy(at); p.p.g.rotation.y = quad.yaw; animate(p.p, dt, false, true);
@@ -1233,7 +1495,10 @@ function update(dt) {
   for (const p of people) if (p.state !== 'waiting') p.p.limbs[0].joint.rotation.z = 0;
 
   moveDebris(dt);
+  bodies(dt);
   chaos(dt);
+  helperCars(dt);
+  seaRescue(dt);
   for (const i of items) if (!i.used && i.type !== 'lever' && Math.hypot(i.x - P.x, i.z - P.z) < 1.6 && Math.abs(i.y - P.y) < 1.3) take(i);
   for (const l of lifts) {
     const rider = !P.driving && P.x >= l.x && P.x <= l.x + l.w && P.z >= l.z && P.z <= l.z + l.d && Math.abs(P.y - l.y) < 0.3;
@@ -1271,7 +1536,7 @@ function update(dt) {
   const flicker = !L.sky && G.t > 40 && Math.sin(G.t * 3.1) * Math.sin(G.t * 7.7) > 0.85 ? 0.4 : 1;
   pool.forEach((l, i) => { l.intensity = near[i] ? 20 * flicker * (jolt > 0 && Math.random() < 0.45 ? 0.15 : 1) : 0; if (near[i]) l.position.copy(near[i]); });
 
-  if ((creak -= dt) < 0) { creak = 7 + Math.random() * 9; tone(60 + Math.random() * 40, 1.8, 'sawtooth', 0.06, 35); }
+  if ((creak -= dt) < 0) { creak = 25 + Math.random() * 20; tone(60 + Math.random() * 40, 1.8, 'sawtooth', 0.06, 35); }
   if ((P.warmth < 30 || P.breath < 40) && (beat -= dt) < 0) { beat = 0.8; tone(55, 0.15, 'sine', 0.5, 35); }
   if (rush) rush.gain.value = under ? 1.2 : 0.12 + clamp(depth / 2, 0, 1) * 0.6;
 
@@ -1295,8 +1560,6 @@ function update(dt) {
 
   if (depth > 0.15) speak('water', 1e9);
   if (under && P.breath < 45) speak('air', 20);
-  if (level === 0 && G.t > 30 && people[0]?.state === 'waiting') speak('follow', 1e9);
-  if (L.boat) speak('women', 1e9);
   if (L.sea && P.z < 90) speak('land', 1e9);
   if ((msgT -= dt) < 0) { const next = queue.shift(); if (next) say(...next); else $('msg').textContent = ''; }
   for (const k of ['warmth', 'breath', 'stamina']) $(k).style.width = Math.max(0, P[k]) + '%';
