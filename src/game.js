@@ -34,10 +34,10 @@ composer.addPass(renderPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.5, 0.88);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-const opts = { graphics: 'high', res: 'high', shadows: 'high', glow: true, bright: 115, fps: false, difficulty: 'normal',
+const opts = { graphics: 'ultra', res: 'ultra', shadows: 'ultra', glow: true, bright: 115, fps: false, difficulty: 'hard',
   volume: 50, voices: 100, effects: 100, ambience: 100,
   mouse: 100, padOn: true, stick: 100, invert: false, rumble: true };
-try { Object.assign(opts, JSON.parse(localStorage.getItem('titanic-options') || '{}')); } catch {}
+try { Object.assign(opts, JSON.parse(localStorage.getItem('titanic-options-2') || '{}')); } catch {}
 const PRESETS = { low: { res: 'low', shadows: 'off', glow: false }, medium: { res: 'medium', shadows: 'medium', glow: false }, high: { res: 'high', shadows: 'high', glow: true }, ultra: { res: 'ultra', shadows: 'ultra', glow: true } };
 const SHARP = { low: 0.75, medium: 1, high: 1.5, ultra: 2 }, SHADOW = { off: 0, medium: 1024, high: 2048, ultra: 4096 };
 function resize() {
@@ -983,6 +983,16 @@ function buildSea() {
   }
   P.driving = true; P.x = quad.x; P.z = quad.z; P.yaw = quad.yaw; setView(1);
 }
+function signpost(text, x, y, z, width) {
+  const c = document.createElement('canvas'); c.width = 768; c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = '#0b1b24'; g.fillRect(0, 0, 768, 128); g.strokeStyle = '#e0b35c'; g.lineWidth = 8; g.strokeRect(8, 8, 752, 112);
+  g.fillStyle = '#f4ead0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let size = 58; do { g.font = `600 ${size--}px Georgia, serif`; } while (g.measureText(text).width > 710);
+  g.fillText(text, 384, 68);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 6), new THREE.MeshBasicMaterial({ map })); m.position.set(x, y, z);
+  return m;
+}
 function buildLevel(n) {
   level = n; L = LEVELS[n]; reseed();
   if (world) { scene.remove(world); world.traverse((o) => o.geometry?.dispose()); }
@@ -1047,6 +1057,14 @@ function buildLevel(n) {
       block(x - 0.08, s.z, 0.16, s.d, s.from, s.to + 0.85).rail = true;
       add(MAT.brass, box(0.12, 0.12, len, 0, 0, 0).rotateX(tilt).translate(x, (s.from + s.to) / 2 + 1, s.z + s.d / 2));
       for (let i = 0; i <= 6; i++) add(MAT.dark, box(0.08, 1, 0.08, x, s.from + (s.to - s.from) * i / 6 + 0.5, s.z + s.d - s.d * i / 6));
+    }
+    if (s.link) {
+      const mid = s.x + s.w / 2;
+      for (const x of [s.x, s.x + s.w]) add(MAT.wood, box(0.22, 2.5, 0.22, x, s.to + 1.25, s.z + 0.1));
+      add(MAT.wood, box(s.w + 0.22, 0.22, 0.22, mid, s.to + 2.5, s.z + 0.1));
+      add(MAT.dark, box(s.w, 2.4, 0.08, mid, s.to + 1.2, s.z + 0.02));
+      block(s.x, s.z - 0.3, s.w, 0.35, s.to, s.to + 3);
+      world.add(signpost(s.link === 'up' ? `▲ ${LEVELS[n + 1].name}` : `▼ Back to ${LEVELS[n - 1].name}`, mid, s.to + 2.1, s.z + 0.16, Math.min(s.w, 3.4)));
     }
   }
   for (const p of L.platforms) {
@@ -1157,30 +1175,99 @@ function buildLevel(n) {
   shade(world);
   if (ceiling) ceiling.castShadow = false;
   for (const m of world.children) if (m.material === wallMat) m.castShadow = false;
-  scene.environmentIntensity = L.sky ? 0.12 : 0.28; sun.intensity = L.sky ? 0.5 : 1.1; sun.color.set(L.sky ? 0xaac4ff : 0xffe2b8);
   beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 14, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0x35ffa0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   world.add(beacon);
 
   [P.x, P.z, P.yaw] = L.start; P.y = floorAt(P.x, P.z); P.pitch = 0;
+  ambience();
+  buildChaos();
+  buildHelpers(); buildRescue();
+  G.step = 0; G.called = 0; G.water = L.sea ? -0.05 : -1; showGoal();
+}
+function ambience() {
+  scene.environmentIntensity = L.sky ? 0.12 : 0.28; sun.intensity = L.sky ? 0.5 : 1.1; sun.color.set(L.sky ? 0xaac4ff : 0xffe2b8);
   scene.background = new THREE.Color(L.sky ? 0x02060f : 0x0a1217);
   scene.fog.color.copy(scene.background); scene.fog.density = L.sky ? 0.009 : 0.012;
   hemi.intensity = L.sky ? 0.6 : 0.75; moon.intensity = L.sky ? 1.3 : 0; waterU.deck.value = L.sky ? 1 : 0;
-  buildChaos();
-  buildHelpers(); buildRescue();
-  G.step = 0; G.called = 0; G.water = L.sea ? -0.05 : -1; $('deckName').textContent = L.name; showGoal();
+  $('deckName').textContent = L.name;
+}
+
+/* ---------- moving between decks ---------- */
+// visited decks are kept exactly as you left them
+let decks = {};
+const capture = () => ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, step: G.step, called: G.called, water: G.water, at: G.t, key: P.key });
+function restore(n) {
+  const d = decks[n]; delete decks[n];
+  level = n; L = LEVELS[n];
+  ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers } = d);
+  G.step = d.step; G.called = d.called; P.key = d.key;
+  // the sea kept rising while you were away, but never so far that you cannot wade back
+  G.water = Math.min(d.water + G.rate * (L.rise ?? 1) * (G.t - d.at), Math.max(d.water, 1));
+  P.driving = false; P.vy = P.vx = P.vz = 0; P.ground = true;
+  scene.add(world); ambience();
+}
+function forget() {
+  for (const d of Object.values(decks)) d.world.traverse((o) => o.geometry?.dispose());
+  decks = {};
+}
+// a lower deck you never walked (deck select, retry) is shown already cleared
+function clearDeck() {
+  G.step = L.steps.length;
+  for (const p of people) { p.state = 'saved'; p.p.g.visible = false; }
+  for (const d of doors) if (d.type === 'gate') { d.open = true; d.s.off = true; }
+  showGoal();
+}
+const cleared = () => G.step >= L.steps.length;
+// where this deck's stairs up are used from
+function upSpot() {
+  if (level > 3) return null;
+  const s = L.steps.findLast((q) => q.do === 'zone' || q.do === 'rescue');
+  return { x: s.x, z: s.z, r: s.r, y: floorAt(s.x, s.z) };
+}
+function downSpot() {
+  const s = L.stairs.find((q) => q.link === 'down');
+  return s && { x: s.x + s.w / 2, z: s.z + 0.9, y: floorAt(s.x + s.w / 2, s.z + 0.9), s };
+}
+function travel(to) {
+  const up = to > level;
+  // whoever is still behind you reaches safety when you first leave a cleared deck
+  if (up && cleared()) for (const p of people) if (p.state === 'following') { p.state = 'saved'; p.p.g.visible = false; G.saved++; }
+  const belt = P.belt;
+  hush(); decks[level] = capture(); scene.remove(world); world = null;
+  const first = !decks[to], fresh = to > G.frontier;
+  if (!first) restore(to);
+  else { buildLevel(to); if (to < G.frontier) clearDeck(); }
+  P.belt = belt;
+  if (up) {
+    const d = downSpot(); P.x = d.x; P.z = d.s.z + 1.5; P.yaw = Math.PI;
+  } else {
+    const u = upSpot(); P.x = u.x; P.z = u.z; P.yaw = Math.PI;
+  }
+  P.y = floorAt(P.x, P.z); P.pitch = 0; P.breath = 100;
+  if (fresh) { G.frontier = to; G.savedAtStart = G.saved; P.warmth = Math.min(100, P.warmth + 40); arrive(); }
+  else { queue = []; say(`${L.name}. ${up ? 'Up you go.' : 'You went back down.'}`, 3); }
+  $('climb').textContent = `${up ? 'Climbing to' : 'Going back to'} ${L.name}`;
+  $('climb').classList.remove('go'); void $('climb').offsetWidth; $('climb').classList.add('go');
+  for (let i = 0; i < 4; i++) setTimeout(() => tone(110, 0.09, 'triangle', 0.14, 70), i * 190);
+  showGoal();
+}
+function deckClear() {
+  if (level > 3) return;
+  say(`Deck clear. Use the stairs (E) to reach ${LEVELS[level + 1].name}, or stay and explore.`, 6); showGoal();
 }
 
 /* ---------- objectives ---------- */
 const step = () => L.steps[G.step];
 function showGoal() {
-  const s = step(); if (!s) return;
+  const s = step();
+  if (!s) { if (level <= 3) $('goal').textContent = `Deck clear. Stairs to ${LEVELS[level + 1].name} (E, on foot)`; return; }
   let extra = '';
   if (s.do === 'rescue') extra = ` · ${people.filter((p) => p.state === 'saved').length}/${s.ids.length} safe, ${seats.length}/${quad?.cap ?? 0} aboard`;
   if (s.do === 'gather') extra = ` · ${s.ids.filter((id) => people.find((p) => p.id === id).state === 'following').length}/${s.ids.length} with you`;
   $('goal').textContent = s.text + extra;
 }
 function goalSpot() {
-  const s = step(); if (!s) return null;
+  const s = step(); if (!s) return upSpot();
   const at = (o) => o && { x: o.x, z: o.z, y: o.y ?? floorAt(o.x, o.z) };
   if (s.do === 'item') return at(items.find((i) => i.type === s.id));
   if (s.do === 'door') { const d = doors.find((i) => i.id === s.id); return { x: d.cx, z: d.cz, y: d.y }; }
@@ -1219,15 +1306,16 @@ function checkGoal() {
   if (!done && s.do === 'zone' && near && G.t - (said.wait ?? -9) > 6) { said.wait = G.t; say('Some are still behind. Press Q to whistle them over.'); }
   if (!done) return;
   G.step++; tone(440, 0.3, 'sine', 0.2, 880);
-  if (G.step < L.steps.length) { showGoal(); say(step().text, 4); return; }
-  nextLevel();
+  if (!cleared()) { showGoal(); say(step().text, 4); return; }
+  if (level <= 3) deckClear(); else nextLevel();
 }
+// only the lifeboat and the island end a deck for good
 function nextLevel() {
   G.saved += people.filter((p) => p.state === 'following').length;
   if (level === LEVELS.length - 1) return end(true);
   G.savedAtStart = G.saved;
   const carry = P.belt;
-  hush(); buildLevel(level + 1); P.belt = carry; P.warmth = Math.min(100, P.warmth + 40); P.breath = 100; arrive();
+  hush(); forget(); buildLevel(level + 1); G.frontier = level; P.belt = carry; P.warmth = Math.min(100, P.warmth + 40); P.breath = 100; arrive();
 }
 
 /* ---------- captions, sound and character voices ---------- */
@@ -1341,6 +1429,10 @@ function target() {
   for (const r of rides) if (!r.boat) all.push({ kind: 'on', o: r, ...nearest(r), y: r.y, name: r.name, act: r.cap ? `Drive · ${r.cap} seats` : 'Ride' });
   if (step()?.do === 'board') all.push({ kind: 'board', x: L.boat[0], z: L.boat[1] + 1.5, y: 0, name: 'Lifeboat', act: 'Board' });
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+  const ahead = { x: P.x + fx * 1.2, z: P.z + fz * 1.2, y: P.y - 0.3 };
+  const up = upSpot(), down = downSpot();
+  if (up && (cleared() || level < G.frontier) && Math.hypot(up.x - P.x, up.z - P.z) < up.r && Math.abs(up.y - P.y) < 1) all.push({ kind: 'up', ...ahead, name: LEVELS[level + 1].name, act: 'Climb up' });
+  if (down && Math.hypot(down.x - P.x, down.z - P.z) < 1.9 && Math.abs(down.y - P.y) < 1.2) all.push({ kind: 'down', ...ahead, name: LEVELS[level - 1].name, act: 'Go back down' });
   let best = null, score = 3.6;
   for (const t of all) {
     const dx = t.x - P.x, dz = t.z - P.z, d = Math.hypot(dx, dz);
@@ -1396,6 +1488,8 @@ function interact() {
     say('No room to get off here.');
   }
   if (t.kind === 'board') nextLevel();
+  if (t.kind === 'up') travel(level + 1);
+  if (t.kind === 'down') travel(level - 1);
   if (t.kind === 'swim') {
     const p = person('man'), i = quad.seats.push(p) - 1; p.g.position.set(i % 2 ? 0.45 : -0.45, 0.3, 1.9 - Math.floor(i / 2) * 0.45); quad.body.add(p.g); animate(p, 0, false, true);
     place(o); G.saved++; speak('swim'); say('Pulled aboard.', 2); if (quad.seats.length >= 6) swimmers = swimmers.filter((q) => q !== o);
@@ -1448,7 +1542,7 @@ addEventListener('keydown', (e) => {
   if (!e.repeat && e.code === 'KeyH' && G.state === 'play') honk();
   if (!e.repeat && e.code === 'KeyC' && G.state === 'play') cycleView();
   if (G.state === 'film') { if (!e.repeat && /^(Space|Enter|Escape)$/.test(e.code)) { e.preventDefault(); skipFilm(); } return; }
-  if (G.state === 'pause') return menuKey(e);
+  if (G.state === 'pause' || G.state === 'menu') return menuKey(e);
   if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape') && G.state === 'play') pause();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Space' && G.state === 'play') e.preventDefault(); });
@@ -1461,9 +1555,12 @@ addEventListener('mousemove', (e) => { if (G.state === 'play' && (document.point
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) wasLocked = true; else if (wasLocked && G.state === 'play') { wasLocked = false; pause(); } });
 
 /* ---------- game flow ---------- */
-function screen(id) { for (const s of ['menu', 'paused', 'over', 'film']) $(s).hidden = s !== id; $('hud').hidden = id === 'menu' || id === 'film' || id === 'paused'; }
+function screen(id) {
+  for (const s of ['over', 'film']) $(s).hidden = s !== id;
+  $('paused').hidden = id !== 'paused' && id !== 'menu'; $('paused').classList.toggle('title', id === 'menu'); $('menuNote').hidden = id !== 'menu';
+  $('hud').hidden = id === 'menu' || id === 'film' || id === 'paused'; }
 function begin(n) {
-  initAudio(); resize();
+  initAudio(); resize(); forget(); G.frontier = n;
   for (const k in said) delete said[k];
   hush();
   Object.assign(P, { warmth: 100, breath: 100, stamina: 100, belt: false });
@@ -1472,11 +1569,13 @@ function begin(n) {
 }
 /* ---------- the pause menu ---------- */
 const PAGES = [['resume', 'Resume'], ['map', 'Map'], ['brief', 'Brief'], ['stats', 'Stats'], ['settings', 'Settings'], ['controls', 'Controls'], ['deck', 'Restart deck'], ['new', 'Start over'], ['title', 'Quit to title']];
-if (window.__TAURI__) PAGES.push(['quit', 'Quit game']);
+const TITLE = [['start', 'Start game'], ['brief', 'Brief'], ['settings', 'Settings'], ['controls', 'Controls']];
+if (window.__TAURI__) { PAGES.push(['quit', 'Quit game']); TITLE.push(['quit', 'Quit game']); }
+const pages = () => (G.state === 'menu' ? TITLE : PAGES);
 let chosen = 0, inside = false, row = 0, pausedAt = 0, armed = null;
 function pause() {
   G.state = 'pause'; pausedAt = performance.now(); ac?.suspend(); for (const k in keys) keys[k] = false;
-  chosen = PAGES.findIndex((p) => p[0] === 'settings'); inside = false; sure = false; deckPick = level; row = 0; armed = null; screen('paused'); drawMenu(); document.exitPointerLock?.();
+  chosen = pages().findIndex((p) => p[0] === 'settings'); inside = false; sure = false; deckPick = level; row = 0; armed = null; screen('paused'); drawMenu(); document.exitPointerLock?.();
 }
 function resume() { G.state = 'play'; screen(null); ac?.resume(); lock(); }
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -1505,9 +1604,9 @@ function apply() {
   const size = SHADOW[opts.shadows];
   sun.castShadow = size > 0;
   if (size && sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-  $('quality').value = opts.graphics; $('difficulty').value = opts.difficulty; G.rate = RATES[opts.difficulty];
+  G.rate = RATES[opts.difficulty];
   $('fps').hidden = !opts.fps;
-  try { localStorage.setItem('titanic-options', JSON.stringify(opts)); } catch {}
+  try { localStorage.setItem('titanic-options-2', JSON.stringify(opts)); } catch {}
   resize();
 }
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
@@ -1522,7 +1621,7 @@ function toggle(label, key) {
   return setting(label, opts[key] ? 'On' : 'Off', () => { opts[key] = !opts[key]; apply(); drawMenu(); });
 }
 function playDeck() {
-  if (!sure) { sure = true; return drawMenu(); }
+  if (!sure && G.state !== 'menu') { sure = true; return drawMenu(); }
   sure = false; G.t = 0; G.savedAtStart = 0; view = 0; begin(deckPick);
 }
 function settings(body) {
@@ -1535,7 +1634,7 @@ function settings(body) {
       setting('Deck', LEVELS[deckPick].name, (d) => { deckPick = (deckPick + d + LEVELS.length) % LEVELS.length; sure = false; drawMenu(); }),
       action(sure ? 'Press again: this run will be lost' : 'Play this deck', playDeck),
       choice('Difficulty', 'difficulty', ['easy', 'normal', 'hard']),
-      el('p', `You are on deck ${level + 1} of ${LEVELS.length}. Difficulty sets how fast the water rises.`, 'note'),
+      el('p', `${G.state === 'menu' ? '' : `You are on deck ${level + 1} of ${LEVELS.length}. `}Difficulty sets how fast the water rises.`, 'note'),
     ],
     () => [
       choice('Quality', 'graphics', ['low', 'medium', 'high', 'ultra'], () => Object.assign(opts, PRESETS[opts.graphics])),
@@ -1573,18 +1672,22 @@ function settings(body) {
   if (inside) { list[row].classList.add('on'); list[row].scrollIntoView({ block: 'nearest' }); }
 }
 function drawMenu() {
-  const [id, title] = PAGES[chosen], list = $('pauseList'), body = $('pauseBody');
-  list.replaceChildren(...PAGES.map(([, name], i) => {
+  const titled = G.state === 'menu', [id, name_] = pages()[chosen], list = $('pauseList'), body = $('pauseBody');
+  $('panel').hidden = id === 'start';
+  list.replaceChildren(...pages().map(([key, name], i) => {
     const b = el('button', armed === i ? 'Press again to confirm' : name, i === chosen ? 'on' : '');
     b.onclick = () => choose(i);
+    if (key === 'start') b.id = 'play';
     return b;
   }));
-  $('pauseTitle').textContent = id === 'resume' ? 'Paused' : title;
+  $('pauseTitle').textContent = id === 'resume' ? 'Paused' : name_;
   body.replaceChildren();
   if (id === 'map') {
     const c = el('canvas'); c.width = 900; c.height = 576; body.append(c);
     drawMap(goalSpot(), c.getContext('2d'), 900, 576);
     body.append(el('p', 'White arrow: you · Green ring: your goal · Pink: people waiting · Red: vehicles', 'note'));
+  } else if (id === 'brief' && titled) {
+    body.append(el('p', 'April 1912. RMS Titanic has struck an iceberg and you are below decks on E Deck.'), el('p', 'Climb deck by deck, save who you can, and take them by lifeboat to the island. Stairs stay open, so you can go back down to any deck you have been through.'));
   } else if (id === 'brief') {
     body.append(el('h3', L.name), el('p', 'RMS Titanic has struck an iceberg. Escape the flooding decks, save who you can, and take them by lifeboat to the island.'));
     const ol = el('ol');
@@ -1602,49 +1705,52 @@ function drawMenu() {
     const table = el('dl');
     for (const [a, b] of [['↑ ↓', 'Walk or drive forward and back'], ['← →', 'Turn, or steer a vehicle'], ['Mouse', 'Look around'], ['Shift', 'Run'], ['Space', 'Jump, climb rails, brake'], ['E', 'Doors, vehicles, people, lever'], ['Q', 'Whistle your group to you'], ['H', 'Horn'], ['C', 'Change camera'], ['Esc or P', 'Pause'], ['F11', 'Full screen']]) table.append(el('dt', a), el('dd', b));
     body.append(table);
-  } else body.append(el('p', { deck: 'Start this deck again. Progress on it is lost.', new: 'Begin the whole voyage again from E Deck.', title: 'Go back to the title screen. This run is not saved.', quit: 'Close the game. This run is not saved.' }[id]));
-  $('pauseHint').textContent = padInUse ? (inside ? 'D-pad choose and change · A select · B back' : 'D-pad choose · A select · B resume') : inside ? '↑ ↓ choose · ← → change · Enter select · Esc back' : '↑ ↓ choose · Enter select · Esc resume';
+  } else if (id !== 'start') body.append(el('p', { deck: 'Start this deck again. Progress on it is lost.', new: 'Begin the whole voyage again from E Deck.', title: 'Go back to the title screen. This run is not saved.', quit: 'Close the game. This run is not saved.' }[id]));
+  const back = titled ? '' : padInUse ? ' · B resume' : ' · Esc resume';
+  $('pauseHint').textContent = padInUse ? (inside ? 'D-pad choose and change · A select · B back' : `D-pad choose · A select${back}`) : inside ? '↑ ↓ choose · ← → change · Enter select · Esc back' : `↑ ↓ choose · Enter select${back}`;
 }
 function choose(i) {
-  const id = PAGES[i][0], confirm = ['deck', 'new', 'title', 'quit'].includes(id);
+  const id = pages()[i][0], confirm = ['deck', 'new', 'title', 'quit'].includes(id) && G.state !== 'menu';
   chosen = i; inside = false; sure = false;
   if (id === 'resume') return resume();
+  if (id === 'start') return playIntro();
   if (confirm && armed !== i) { armed = i; return drawMenu(); }
   armed = null;
-  if (id === 'deck') return begin(level);
+  if (id === 'deck') return begin(G.frontier);
   if (id === 'new') { view = 0; G.savedAtStart = 0; return begin(0); }
   if (id === 'title') return title();
   if (id === 'quit') return window.__TAURI__.window.getCurrentWindow().close();
-  if (id === 'settings') { inside = true; row = 0; deckPick = level; }
+  if (id === 'settings') { inside = true; row = 0; deckPick = G.state === 'menu' ? 0 : level; }
   drawMenu();
 }
 function menuKey(e) {
   const k = e.code;
   if (/^(Arrow|Space|Enter)/.test(k)) e.preventDefault();
   const up = k === 'ArrowUp' || k === 'KeyW', down = k === 'ArrowDown' || k === 'KeyS', side = (k === 'ArrowRight' || k === 'KeyD' ? 1 : 0) - (k === 'ArrowLeft' || k === 'KeyA' ? 1 : 0);
-  if (k === 'KeyP') return resume();
+  if (k === 'KeyP') return G.state === 'pause' ? resume() : undefined;
   // the same Esc press that released the mouse must not close the menu again
   if (k === 'Escape' || k === 'Backspace') {
     if (e.repeat || performance.now() - pausedAt < 400) return;
     if (inside) { inside = false; return drawMenu(); }
+    if (G.state === 'menu') { chosen = 0; armed = null; return drawMenu(); }
     return resume();
   }
   if (up || down) {
     const d = down ? 1 : -1;
-    if (inside) { row = (row + d + rowCount) % rowCount; sure = false; } else { chosen = (chosen + d + PAGES.length) % PAGES.length; armed = null; tone(600, 0.04, 'sine', 0.1); }
+    if (inside) { row = (row + d + rowCount) % rowCount; sure = false; } else { chosen = (chosen + d + pages().length) % pages().length; armed = null; tone(600, 0.04, 'sine', 0.1); }
     return drawMenu();
   }
   const picked = () => $('pauseBody').querySelectorAll('.setting')[row];
   if (side && inside) return picked().change(side);
-  if (side > 0 && PAGES[chosen][0] === 'settings') return choose(chosen);
+  if (side > 0 && pages()[chosen][0] === 'settings') return choose(chosen);
   if ((k === 'Enter' || k === 'Space') && !e.repeat && inside) return picked().run?.();
   if ((k === 'Enter' || k === 'Space') && !e.repeat && !inside) choose(chosen);
 }
 function title() {
   G.state = 'menu'; hush(); if (engineGain) engineGain.gain.value = 0; ac?.resume();
-  showcase(); screen('menu');
+  showcase(); chosen = 0; inside = false; armed = null; sure = false; screen('menu'); drawMenu();
 }
-function showcase() { buildLevel(4); G.water = -7; me.g.visible = false; beacon.visible = false; lamps.forEach((l, i) => pool[i]?.position.copy(l)); }
+function showcase() { forget(); buildLevel(4); G.water = -7; me.g.visible = false; beacon.visible = false; lamps.forEach((l, i) => pool[i]?.position.copy(l)); }
 
 /* ---------- the opening cutscene ---------- */
 let film = null, bloomWas = 0;
@@ -1896,7 +2002,7 @@ function device(pad) {
   if (padInUse === pad) return;
   padInUse = pad;
   $('useKey').textContent = pad ? 'X' : 'E';
-  if (G.state === 'pause') drawMenu();
+  if (G.state === 'pause' || G.state === 'menu') drawMenu();
 }
 const press = (code) => menuKey({ code, repeat: false, preventDefault() {} });
 function pollPad(now) {
@@ -1914,7 +2020,7 @@ function pollPad(now) {
     return;
   }
   if (G.state === 'film') { if (hit(0) || hit(9)) skipFilm(); return; }
-  if (G.state === 'menu') { if (hit(0) || hit(9)) playIntro(); return; }
+  if (G.state === 'menu' && hit(9)) return playIntro();
   if (G.state === 'over') { if (hit(0) || hit(9)) ($('retry').hidden ? $('again') : $('retry')).click(); return; }
   // in the pause menu: one step per push, repeating while held
   const dir = down[12] || ly < -0.6 ? 'ArrowUp' : down[13] || ly > 0.6 ? 'ArrowDown' : down[14] || lx < -0.6 ? 'ArrowLeft' : down[15] || lx > 0.6 ? 'ArrowRight' : '';
@@ -1922,8 +2028,8 @@ function pollPad(now) {
   heldDir = dir;
   if (hit(9)) press('KeyP'); else if (hit(0)) press('Enter'); else if (hit(1)) press('Escape');
 }
-addEventListener('gamepadconnected', () => { if (G.state === 'play') say('Controller connected.', 2.5); if (G.state === 'pause') drawMenu(); });
-addEventListener('gamepaddisconnected', () => { device(false); if (G.state === 'play') pause(); else if (G.state === 'pause') drawMenu(); });
+addEventListener('gamepadconnected', () => { if (G.state === 'play') say('Controller connected.', 2.5); if (G.state === 'pause' || G.state === 'menu') drawMenu(); });
+addEventListener('gamepaddisconnected', () => { device(false); if (G.state === 'play') pause(); else if (G.state === 'pause' || G.state === 'menu') drawMenu(); });
 addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 4) device(false); });
 
 let prev = performance.now(), frames = 0, since = 0;
@@ -1938,13 +2044,10 @@ function frame(now) {
   if (opts.glow) composer.render(); else renderer.render(film ? film.scene : scene, camera);
   requestAnimationFrame(frame);
 }
-$('play').onclick = playIntro;
 $('skip').onclick = skipFilm;
 $('again').onclick = () => { view = 0; G.savedAtStart = 0; begin(0); };
-$('retry').onclick = () => begin(level);
-$('quality').onchange = (e) => { opts.graphics = e.target.value; Object.assign(opts, PRESETS[opts.graphics]); apply(); };
-$('difficulty').onchange = (e) => { opts.difficulty = e.target.value; apply(); };
-apply(); showcase(); screen('menu');
+$('retry').onclick = () => begin(G.frontier);
+apply(); title();
 requestAnimationFrame(frame);
 // F11 switches full screen inside the Windows app
 addEventListener('keydown', async (e) => {

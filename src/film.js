@@ -85,21 +85,21 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
 
   // each shot: seconds, its line, the caption, and what moves
   const shots = [
-    { len: 8.5, line: 'film_1', text: 'April 1912. RMS Titanic is on her first voyage, from Southampton to New York.', run(u, k, cam) {
+    { len: 7, run(u, k, cam) {
       ship.position.set(-30 + u * 3, 0, 0); hull.rotation.set(0, 0, 0); berg.visible = false;
       aim(cam, 62 - k * 30, 9 + k * 6, 55 + k * 8, ship.position.x + 4, 8, 0);
     } },
-    { len: 6, line: 'film_2', text: 'Lookout: “Iceberg! Right ahead!”', run(u, k, cam) {
+    { len: 6, run(u, k, cam) {
       ship.position.set(-6 + u * 2.6, 0, 0); berg.visible = true; berg.position.set(100 - u * 2, 1, 5);
       aim(cam, ship.position.x + 25.5, 22.4 + Math.sin(u * 9) * 0.04, 3.4 - k * 1.2, ship.position.x + 42, 18.5 - k * 5, 0.4);
       if (u > 0.3) { bell.rotation.x = Math.sin(u * 14) * Math.max(0, 1 - (u - 0.3) / 1.8) * 0.6; for (const n of [0, 1, 2]) cue('bell' + n + Math.floor(n * 0), () => setTimeout(() => tone(880, 0.6, 'triangle', 0.3, 860), n * 420)); }
       animate(lookout, 0.016, false); lookout.limbs[0].joint.rotation.x = 1.7; lookout.limbs[0].knee.rotation.x = 0.1;
     } },
-    { len: 6, line: 'film_3', text: 'Officer: “Hard a-starboard! Full speed astern!”', run(u, k, cam) {
+    { len: 6, run(u, k, cam) {
       ship.position.set(12 + u * 2.4, 0, -u * 0.5); hull.rotation.y = ease(k) * 0.07; berg.position.set(82, 1, 7);
       aim(cam, ship.position.x + 18, 31 - k * 4, -30 + k * 4, ship.position.x + 56, 3, 6);
     } },
-    { len: 7.5, line: 'film_4', text: '14 April, 11:40 at night. The ice tears along her side.', run(u, k, cam) {
+    { len: 6.5, run(u, k, cam) {
       ship.position.set(16 + u * 3.4, 0, 0); hull.rotation.set(Math.sin(u * 3) * 0.02 * (u > 1.6 ? 1 : 0), 0.02, 0); berg.position.set(72, 1, 17.6);
       const hit = u - 1.6, shake = hit > 0 && hit < 3.5 ? (1 - hit / 3.5) * 0.7 : 0;
       aim(cam, 30 + k * 8 + (Math.random() - 0.5) * shake, 27 - k * 4 + (Math.random() - 0.5) * shake, 46 - k * 4, 62, 3, 7);
@@ -111,7 +111,7 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
         });
       }
     } },
-    { len: 6, line: 'film_5', text: 'Below the waterline, the sea comes pouring in.', run(u, k, cam) {
+    { len: 6, run(u, k, cam) {
       aim(cam, 0.9 - k * 0.8, 300 + 2.1 - k * 0.25, 4.4 - k * 2, -0.5, 300 + 1.1, -9);
       flood.position.y = 0.05 + k * 1.15 + Math.sin(u * 5) * 0.025;
       for (let i = 0; i < drops; i++) {
@@ -122,7 +122,7 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
       lamps.forEach((l, i) => (l.intensity = Math.sin(u * 23 + i * 2) > 0.75 ? 2 : 9));
       cue('pour', () => tone(120, 5, 'sawtooth', 0.12, 60));
     } },
-    { len: 9, line: 'film_6', text: 'You are down on E Deck. Get out, and take as many with you as you can.', run(u, k, cam) {
+    { len: 8, line: 'film_cta', after: 2, text: 'Now save yourself and the rest.', run(u, k, cam) {
       ship.position.set(0, -ease(k) * 1.6, 0); hull.rotation.set(0.02, 0, -0.035 - ease(k) * 0.085); berg.visible = false;
       boats.forEach((b, i) => { b.visible = true; b.position.z = 15 + (i % 2) * 6 + u * 0.7; });
       aim(cam, 66 - k * 20, 14 + k * 9, 70 - k * 6, -2, 13, 0);
@@ -147,7 +147,8 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
       const shot = shots[n];
       if (!shot) return false;
       u += dt;
-      if (!once.has(shot.line)) { src = play(shot.line); if (src) once.add(shot.line); }
+      const spoken = shot.line && u >= shot.after;
+      if (spoken && !once.has(shot.line)) { src = play(shot.line); if (src) once.add(shot.line); }
       water.position.y = 0;
       shot.run(u, Math.min(1, u / shot.len), cam);
       for (const m of smoke) {
@@ -155,7 +156,7 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
         m.position.set(x - 1 - age * 34, 20 + age * 7, Math.sin(age * 9 + m.userData.n) * 1.5); m.scale.setScalar(0.5 + age * 3); m.visible = n !== 1 && n !== 4 && age < 0.85;
       }
       for (const c of chips) if (c.position.y > -20) { c.userData.v.y -= 9 * dt; c.position.addScaledVector(c.userData.v, dt); c.rotation.x += dt * 4; }
-      show(shot.text, Math.max(0, 1 - u / 0.6, 1 - (shot.len - u) / 0.6));
+      show(spoken ? shot.text : '', Math.max(0, 1 - u / 0.6, 1 - (shot.len - u) / 0.6));
       if (u >= shot.len) { n++; u = 0; }
       return true;
     },

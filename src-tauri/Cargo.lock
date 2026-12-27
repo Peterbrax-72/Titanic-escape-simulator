@@ -3025,7 +3025,7 @@ dependencies = [
 
 [[package]]
 name = "titanic-escape"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "tauri",
  "tauri-build",

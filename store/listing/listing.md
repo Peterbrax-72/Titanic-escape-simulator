@@ -16,6 +16,7 @@ Find the crew key, climb the Grand Staircase, drive a four-wheeler through the c
 - Pause menu with map, mission brief, stats and settings
 - Gamepad support with vibration
 - Choose your deck, difficulty, graphics quality and sound levels
+- Linked stairs: go back down to explore any deck you have been through
 - Whistle to call your group
 - Open a cabin door and everyone inside comes with you
 - Other drivers and rescue boats saving people alongside you
@@ -41,7 +42,7 @@ titanic, survival, escape, ship, rescue, adventure, survival game
 Windows 10 version 1809 or later, x64, keyboard and mouse, graphics with WebGL 2 support.
 
 **Notes for certification**
-No sign-in needed. Click "Start escape". Arrow keys to move and turn, mouse to look, Space to jump or brake, E to interact, Q to whistle, H for the horn, C to change camera, F11 full screen, P to pause. Character voices are computer generated.
+No sign-in needed. Click "Start game". Arrow keys to move and turn, mouse to look, Space to jump or brake, E to interact, Q to whistle, H for the horn, C to change camera, F11 full screen, P to pause. Character voices are computer generated.
 
 **Age rating questionnaire**
 Answer truthfully: a game with a disaster theme, people in danger and drowning, no blood, no weapons, no purchases, no online interaction.
