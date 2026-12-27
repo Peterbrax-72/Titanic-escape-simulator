@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Titanic Escape Survival",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "identifier": "com.pinchezmedia254.titanicescapesurvival",
   "build": { "frontendDist": "../ui", "beforeBuildCommand": "npm run ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Titanic Escape Survival", "width": 1280, "height": 720, "minWidth": 900, "minHeight": 560, "maximized": true }],
+    "windows": [{ "title": "Titanic Escape Survival", "width": 1280, "height": 720, "minWidth": 900, "minHeight": 560, "maximized": true, "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required" }],
     "security": { "csp": null }
   },
   "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }

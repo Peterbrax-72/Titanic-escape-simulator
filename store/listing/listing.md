@@ -14,6 +14,8 @@ Find the crew key, climb the Grand Staircase, drive a four-wheeler through the c
 - Grown-ups you rescue help you fetch the others
 - A cinematic opening that shows the night she struck the ice
 - Pause menu with map, mission brief, stats and settings
+- Gamepad support with vibration
+- Choose your deck, difficulty, graphics quality and sound levels
 - Whistle to call your group
 - Open a cabin door and everyone inside comes with you
 - Other drivers and rescue boats saving people alongside you

@@ -34,9 +34,14 @@ composer.addPass(renderPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.5, 0.88);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-let quality = 'high';
+const opts = { graphics: 'high', res: 'high', shadows: 'high', glow: true, bright: 115, fps: false, difficulty: 'normal',
+  volume: 50, voices: 100, effects: 100, ambience: 100,
+  mouse: 100, padOn: true, stick: 100, invert: false, rumble: true };
+try { Object.assign(opts, JSON.parse(localStorage.getItem('titanic-options') || '{}')); } catch {}
+const PRESETS = { low: { res: 'low', shadows: 'off', glow: false }, medium: { res: 'medium', shadows: 'medium', glow: false }, high: { res: 'high', shadows: 'high', glow: true }, ultra: { res: 'ultra', shadows: 'ultra', glow: true } };
+const SHARP = { low: 0.75, medium: 1, high: 1.5, ultra: 2 }, SHADOW = { off: 0, medium: 1024, high: 2048, ultra: 4096 };
 function resize() {
-  const w = innerWidth, h = innerHeight, pr = quality === 'high' ? Math.min(devicePixelRatio, 1.5) : 0.8;
+  const w = innerWidth, h = innerHeight, pr = opts.res === 'low' || opts.res === 'medium' ? SHARP[opts.res] : Math.min(devicePixelRatio, SHARP[opts.res]);
   renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
   composer.setPixelRatio(pr); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -51,7 +56,7 @@ const pool = Array.from({ length: 8 }, () => { const l = new THREE.PointLight(0x
 scene.add(hemi, moon, lantern, water, camera);
 // one shadow-casting light that travels with the player
 const sun = new THREE.DirectionalLight(0xffe2b8, 1.1);
-sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 });
 scene.add(sun, sun.target);
 const shade = (root) => root.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.castShadow = true; o.receiveShadow = true; } });
@@ -453,7 +458,7 @@ function carFits(x, z, yaw, y) {
   return Math.abs(floorAt(x, z) - y) <= 0.45 && quad.hull.every(([k, r]) => !solid(x + fx * k, z + fz * k, y, r));
 }
 function knockDown(p, dx, dz, speed) {
-  p.down = 3.2; G.bumps++;
+  p.down = 3.2; G.bumps++; rumble(0.7, 220);
   p.p.g.rotation.y = Math.atan2(dx, dz);
   p.slide = { x: dx * speed * 0.8, z: dz * speed * 0.8 };
   tone(110, 0.25, 'triangle', 0.4, 45); speak('ouch', 1, p.style); say('Careful! You knocked someone down. Slow down near people.', 3);
@@ -663,10 +668,10 @@ function siren() {
     osc.connect(soft); osc.start(t); osc.stop(t + 6);
   }
   g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.8); g.gain.setValueAtTime(0.09, t + 4.6); g.gain.linearRampToValueAtTime(0.001, t + 6);
-  soft.connect(g); g.connect(master);
+  soft.connect(g); g.connect(ambBus);
 }
 function lurch() {
-  jolt = 1.4; if (quad && P.driving) quad.shake = 0.3;
+  jolt = 1.4; if (quad && P.driving) quad.shake = 0.3; rumble(1, 900);
   tone(46, 1.4, 'sawtooth', 0.18, 20);
   // timbers break loose and crash down around you
   for (let i = 0; i < 2; i++) {
@@ -1240,28 +1245,30 @@ const INTRO = [
 ];
 const NOTES = [
   null,
-  ['The cargo hold. People are hurt down here. Drive with W and S, steer with A and D.', 6],
+  ['The cargo hold. People are hurt down here. Up and Down drive, Left and Right steer.', 6],
   ['The Grand Staircase. Use the lift and the escalator.', 5],
   ['B Deck cabins. Open the doors and gather everyone.', 6],
   ['The boat deck. Take everyone you can.', 5],
   ['Steer for the island. Mind the ice.', 6],
 ];
-let ac, rush, hum, engine, engineGain, master, voice = null, waiting = null;
+let ac, rush, hum, engine, engineGain, master, voiceBus, fxBus, ambBus, voice = null, waiting = null;
 const clips = {}, said = {};
 function initAudio() {
   if (ac) { ac.resume(); return; }
   try {
-    ac = new AudioContext(); master = ac.createGain(); master.gain.value = opts.volume / 100; master.connect(ac.destination);
+    ac = new AudioContext(); master = ac.createGain(); master.connect(ac.destination);
+    [voiceBus, fxBus, ambBus] = [0, 1, 2].map(() => { const g = ac.createGain(); g.connect(master); return g; });
+    volumes();
     const buf = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = buf.getChannelData(0);
     let last = 0; for (let i = 0; i < d.length; i++) { last = (last + (Math.random() * 2 - 1) * 0.04) * 0.99; d[i] = last; }
     const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
     const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500;
-    rush = ac.createGain(); rush.gain.value = 0.15; src.connect(f).connect(rush).connect(master); src.start();
+    rush = ac.createGain(); rush.gain.value = 0.15; src.connect(f).connect(rush).connect(ambBus); src.start();
     hum = ac.createGain(); hum.gain.value = 0;
     for (const hz of [58, 117]) { const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = hz; o.connect(hum); o.start(); }
-    hum.connect(master);
+    hum.connect(ambBus);
     engine = ac.createOscillator(); engine.type = 'sawtooth'; engine.frequency.value = 45; engineGain = ac.createGain(); engineGain.gain.value = 0;
-    const soft = ac.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 420; engine.connect(soft).connect(engineGain).connect(master); engine.start();
+    const soft = ac.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 420; engine.connect(soft).connect(engineGain).connect(fxBus); engine.start();
     for (const [name, data] of Object.entries(VOICES)) {
       const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
       ac.decodeAudioData(bytes.buffer).then((b) => { clips[name] = b; }).catch(() => {});
@@ -1273,7 +1280,7 @@ function tone(freq, dur, type = 'sine', vol = 0.2, to = freq) {
   const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
   o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(master); o.start(t); o.stop(t + dur);
+  o.connect(g).connect(fxBus); o.start(t); o.stop(t + dur);
 }
 let chat = [], talking = false, chatTimer = 0;
 function pump() {
@@ -1283,7 +1290,7 @@ function pump() {
   say(`${WHO[name]}: “${LINES[name]}”`, clip ? clip.duration + 1.2 : 3);
   const done = () => { talking = false; chatTimer = setTimeout(pump, 220); };
   if (!ac || !clip) { chatTimer = setTimeout(done, 2600); return; }
-  voice = ac.createBufferSource(); voice.buffer = clip; voice.connect(master); voice.onended = done; voice.start();
+  voice = ac.createBufferSource(); voice.buffer = clip; voice.connect(voiceBus); voice.onended = done; voice.start();
 }
 function hush() {
   chat = []; talking = false; clearTimeout(chatTimer);
@@ -1377,7 +1384,7 @@ function interact() {
     if (seats.length >= quad.cap) return say('No seat free. Drive to the green light.');
     o.state = 'aboard'; seats.push(o); tell(o.style === 'child' ? 'seatchild' : o.style === 'woman' ? 'seatwoman' : 'seatman');
   }
-  if (t.kind === 'on') { mount(o); walkView = view; if (view === 0) setView(1); say('W and S drive, A and D steer, Space brakes, H sounds the horn. E gets off.', 5); showGoal(); }
+  if (t.kind === 'on') { mount(o); walkView = view; if (view === 0) setView(1); say(padInUse ? 'RT drives, LT reverses, the left stick steers, A brakes, RB is the horn. X gets off.' : 'Up and Down drive, Left and Right steer, Space brakes, H sounds the horn. E gets off.', 5); showGoal(); }
   if (t.kind === 'off') {
     park(quad);
     const size = Math.max(...quad.hull.map((h) => h[1])), back = Math.max(...quad.hull.map((h) => Math.abs(h[0]))) + size;
@@ -1434,7 +1441,7 @@ function placeQuad() {
 /* ---------- input ---------- */
 const keys = {};
 addEventListener('keydown', (e) => {
-  keys[e.code] = true;
+  keys[e.code] = true; device(false);
   if (G.state === 'play' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
   if (!e.repeat && e.code === 'KeyE') interact();
   if (!e.repeat && e.code === 'KeyQ' && G.state === 'play') whistle();
@@ -1460,18 +1467,16 @@ function begin(n) {
   for (const k in said) delete said[k];
   hush();
   Object.assign(P, { warmth: 100, breath: 100, stamina: 100, belt: false });
-  Object.assign(G, { bumps: 0, state: 'play', t: n ? G.t : 0, saved: n ? G.savedAtStart : 0, rate: RATES[$('difficulty').value] });
+  Object.assign(G, { bumps: 0, state: 'play', t: n ? G.t : 0, saved: n ? G.savedAtStart : 0, rate: RATES[opts.difficulty] });
   buildLevel(n); setView(view); screen(null); lock(); arrive();
 }
 /* ---------- the pause menu ---------- */
-const opts = { volume: 50, mouse: 100, bright: 115 };
-try { Object.assign(opts, JSON.parse(localStorage.getItem('titanic-options') || '{}')); } catch {}
-const PAGES = [['resume', 'Resume'], ['map', 'Map'], ['brief', 'Brief'], ['stats', 'Stats'], ['options', 'Options'], ['controls', 'Controls'], ['deck', 'Restart deck'], ['new', 'Start over'], ['title', 'Quit to title']];
+const PAGES = [['resume', 'Resume'], ['map', 'Map'], ['brief', 'Brief'], ['stats', 'Stats'], ['settings', 'Settings'], ['controls', 'Controls'], ['deck', 'Restart deck'], ['new', 'Start over'], ['title', 'Quit to title']];
 if (window.__TAURI__) PAGES.push(['quit', 'Quit game']);
 let chosen = 0, inside = false, row = 0, pausedAt = 0, armed = null;
 function pause() {
   G.state = 'pause'; pausedAt = performance.now(); ac?.suspend(); for (const k in keys) keys[k] = false;
-  chosen = 1; inside = false; armed = null; screen('paused'); drawMenu(); document.exitPointerLock?.();
+  chosen = PAGES.findIndex((p) => p[0] === 'settings'); inside = false; sure = false; deckPick = level; row = 0; armed = null; screen('paused'); drawMenu(); document.exitPointerLock?.();
 }
 function resume() { G.state = 'play'; screen(null); ac?.resume(); lock(); }
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -1482,19 +1487,91 @@ function setting(label, value, change) {
   line.change = change; line.append(el('span', label), less, el('b', value), more);
   return line;
 }
-function set(key, by, low, high, step) {
-  opts[key] = clamp(opts[key] + by * step, low, high);
-  if (master) master.gain.value = opts.volume / 100;
+// a row that does something when selected
+function action(label, run) {
+  const line = el('div', undefined, 'setting act'), go = el('button', label);
+  go.onclick = run; line.run = run; line.change = () => {}; line.append(go);
+  return line;
+}
+const TABS = ['Level', 'Graphics', 'Controller', 'Sound'];
+let tab = 0, deckPick = 0, rowCount = 1, sure = false;
+function volumes() {
+  if (!ac) return;
+  master.gain.value = opts.volume / 100; voiceBus.gain.value = opts.voices / 100; fxBus.gain.value = opts.effects / 100; ambBus.gain.value = opts.ambience / 100;
+}
+function apply() {
+  volumes();
   renderer.toneMappingExposure = opts.bright / 100;
+  const size = SHADOW[opts.shadows];
+  sun.castShadow = size > 0;
+  if (size && sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  $('quality').value = opts.graphics; $('difficulty').value = opts.difficulty; G.rate = RATES[opts.difficulty];
+  $('fps').hidden = !opts.fps;
   try { localStorage.setItem('titanic-options', JSON.stringify(opts)); } catch {}
-  drawMenu();
+  resize();
 }
-function cycle(id, by) {
-  const s = $(id); s.selectedIndex = clamp(s.selectedIndex + by, 0, s.options.length - 1);
-  if (id === 'quality') s.onchange({ target: s }); else G.rate = RATES[s.value];
-  drawMenu();
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
+const nudge = (list, at, by) => list[clamp(list.indexOf(at) + by, 0, list.length - 1)];
+function slide(label, key, by, low, high) {
+  return setting(label, opts[key] + '%', (d) => { opts[key] = clamp(opts[key] + d * by, low, high); apply(); drawMenu(); });
 }
-const picked = (id) => $(id).options[$(id).selectedIndex].text.split(' (')[0];
+function choice(label, key, list, after) {
+  return setting(label, cap(opts[key]), (d) => { opts[key] = nudge(list, opts[key], d); after?.(); apply(); drawMenu(); });
+}
+function toggle(label, key) {
+  return setting(label, opts[key] ? 'On' : 'Off', () => { opts[key] = !opts[key]; apply(); drawMenu(); });
+}
+function playDeck() {
+  if (!sure) { sure = true; return drawMenu(); }
+  sure = false; G.t = 0; G.savedAtStart = 0; view = 0; begin(deckPick);
+}
+function settings(body) {
+  const tabs = el('div', undefined, 'tabs setting');
+  TABS.forEach((name, i) => { const b = el('button', name, i === tab ? 'on' : ''); b.onclick = () => { tab = i; row = 0; sure = false; drawMenu(); }; tabs.append(b); });
+  tabs.change = (d) => { tab = (tab + d + TABS.length) % TABS.length; sure = false; drawMenu(); };
+  const custom = () => { opts.graphics = Object.keys(PRESETS).find((k) => Object.entries(PRESETS[k]).every(([a, b]) => opts[a] === b)) || 'custom'; };
+  const rows = [
+    () => [
+      setting('Deck', LEVELS[deckPick].name, (d) => { deckPick = (deckPick + d + LEVELS.length) % LEVELS.length; sure = false; drawMenu(); }),
+      action(sure ? 'Press again: this run will be lost' : 'Play this deck', playDeck),
+      choice('Difficulty', 'difficulty', ['easy', 'normal', 'hard']),
+      el('p', `You are on deck ${level + 1} of ${LEVELS.length}. Difficulty sets how fast the water rises.`, 'note'),
+    ],
+    () => [
+      choice('Quality', 'graphics', ['low', 'medium', 'high', 'ultra'], () => Object.assign(opts, PRESETS[opts.graphics])),
+      choice('Sharpness', 'res', ['low', 'medium', 'high', 'ultra'], custom),
+      choice('Shadows', 'shadows', ['off', 'medium', 'high', 'ultra'], custom),
+      setting('Glow', opts.glow ? 'On' : 'Off', () => { opts.glow = !opts.glow; custom(); apply(); drawMenu(); }),
+      slide('Brightness', 'bright', 10, 75, 175),
+      toggle('Show frame rate', 'fps'),
+    ],
+    () => {
+      const pad = gamepad(true), table = el('dl', undefined, 'layout');
+      for (const [a, b] of [['Left stick', 'Walk, or steer'], ['Right stick', 'Look around'], ['RT / LT', 'Drive / reverse'], ['A', 'Jump, climb, brake'], ['X', 'Doors, vehicles, people'], ['B', 'Whistle'], ['Y', 'Camera'], ['RB', 'Horn'], ['LB or L3', 'Run'], ['Start', 'Pause']]) table.append(el('dt', a), el('dd', b));
+      return [
+        el('p', pad ? `Connected: ${pad.id.replace(/\s*\(.*\)\s*/, '') || 'gamepad'}` : 'No controller found. Plug one in and press any button on it.', 'status'),
+        toggle('Use controller', 'padOn'),
+        slide('Stick look speed', 'stick', 20, 40, 200),
+        setting('Invert look up and down', opts.invert ? 'On' : 'Off', () => { opts.invert = !opts.invert; apply(); drawMenu(); }),
+        toggle('Vibration', 'rumble'),
+        action('Test vibration', () => rumble(1, 500)),
+        slide('Mouse speed', 'mouse', 20, 40, 220),
+        table,
+      ];
+    },
+    () => [
+      slide('Master volume', 'volume', 10, 0, 100),
+      slide('Voices', 'voices', 10, 0, 100),
+      slide('Effects and engines', 'effects', 10, 0, 100),
+      slide('Sea and siren', 'ambience', 10, 0, 100),
+      action('Play a test sound', () => { ac?.resume(); tone(660, 0.3, 'triangle', 0.3, 880); setTimeout(() => { if (G.state === 'pause') ac?.suspend(); }, 450); }),
+    ],
+  ][tab]();
+  body.append(tabs, ...rows);
+  const list = body.querySelectorAll('.setting');
+  rowCount = list.length; row = Math.min(row, rowCount - 1);
+  if (inside) { list[row].classList.add('on'); list[row].scrollIntoView({ block: 'nearest' }); }
+}
 function drawMenu() {
   const [id, title] = PAGES[chosen], list = $('pauseList'), body = $('pauseBody');
   list.replaceChildren(...PAGES.map(([, name], i) => {
@@ -1514,29 +1591,23 @@ function drawMenu() {
     L.steps.forEach((s, i) => ol.append(el('li', s.text || 'Cross the open sea to the island', i < G.step ? 'done' : i === G.step ? 'now' : '')));
     body.append(ol);
   } else if (id === 'stats' || id === 'resume') {
-    const rows = [['Deck', `${level + 1} of ${LEVELS.length} · ${L.name}`], ['Time aboard', clock(G.t)], ['People saved', G.saved], ['People knocked down', G.bumps], ['Following you', people.filter((q) => q.state === 'following').length], ['Difficulty', picked('difficulty')]];
+    const rows = [['Deck', `${level + 1} of ${LEVELS.length} · ${L.name}`], ['Time aboard', clock(G.t)], ['People saved', G.saved], ['People knocked down', G.bumps], ['Following you', people.filter((q) => q.state === 'following').length], ['Difficulty', cap(opts.difficulty)]];
     const table = el('dl'); for (const [a, b] of rows) table.append(el('dt', a), el('dd', String(b))); body.append(table);
     if (id === 'stats') for (const [name, key] of [['Warmth', 'warmth'], ['Breath', 'breath'], ['Stamina', 'stamina']]) {
       const bar = el('div', name, 'meter'), fill = el('i'); fill.style.width = Math.max(0, P[key]) + '%'; fill.id = 'm-' + key; bar.append(el('span')); bar.lastChild.append(fill); body.append(bar);
     }
-  } else if (id === 'options') {
-    body.append(
-      setting('Sound volume', opts.volume + '%', (d) => set('volume', d, 0, 100, 10)),
-      setting('Mouse speed', opts.mouse + '%', (d) => set('mouse', d, 40, 220, 20)),
-      setting('Brightness', opts.bright + '%', (d) => set('bright', d, 75, 175, 10)),
-      setting('Graphics', picked('quality'), (d) => cycle('quality', d)),
-      setting('Difficulty', picked('difficulty'), (d) => cycle('difficulty', d)));
-    if (inside) body.children[row]?.classList.add('on');
+  } else if (id === 'settings') {
+    settings(body);
   } else if (id === 'controls') {
     const table = el('dl');
     for (const [a, b] of [['↑ ↓', 'Walk or drive forward and back'], ['← →', 'Turn, or steer a vehicle'], ['Mouse', 'Look around'], ['Shift', 'Run'], ['Space', 'Jump, climb rails, brake'], ['E', 'Doors, vehicles, people, lever'], ['Q', 'Whistle your group to you'], ['H', 'Horn'], ['C', 'Change camera'], ['Esc or P', 'Pause'], ['F11', 'Full screen']]) table.append(el('dt', a), el('dd', b));
     body.append(table);
   } else body.append(el('p', { deck: 'Start this deck again. Progress on it is lost.', new: 'Begin the whole voyage again from E Deck.', title: 'Go back to the title screen. This run is not saved.', quit: 'Close the game. This run is not saved.' }[id]));
-  $('pauseHint').textContent = inside ? '↑ ↓ choose · ← → change · Esc back' : '↑ ↓ choose · Enter select · Esc resume';
+  $('pauseHint').textContent = padInUse ? (inside ? 'D-pad choose and change · A select · B back' : 'D-pad choose · A select · B resume') : inside ? '↑ ↓ choose · ← → change · Enter select · Esc back' : '↑ ↓ choose · Enter select · Esc resume';
 }
 function choose(i) {
   const id = PAGES[i][0], confirm = ['deck', 'new', 'title', 'quit'].includes(id);
-  chosen = i; inside = false;
+  chosen = i; inside = false; sure = false;
   if (id === 'resume') return resume();
   if (confirm && armed !== i) { armed = i; return drawMenu(); }
   armed = null;
@@ -1544,7 +1615,7 @@ function choose(i) {
   if (id === 'new') { view = 0; G.savedAtStart = 0; return begin(0); }
   if (id === 'title') return title();
   if (id === 'quit') return window.__TAURI__.window.getCurrentWindow().close();
-  if (id === 'options') { inside = true; row = 0; }
+  if (id === 'settings') { inside = true; row = 0; deckPick = level; }
   drawMenu();
 }
 function menuKey(e) {
@@ -1560,10 +1631,13 @@ function menuKey(e) {
   }
   if (up || down) {
     const d = down ? 1 : -1;
-    if (inside) row = (row + d + 5) % 5; else { chosen = (chosen + d + PAGES.length) % PAGES.length; armed = null; tone(600, 0.04, 'sine', 0.1); }
+    if (inside) { row = (row + d + rowCount) % rowCount; sure = false; } else { chosen = (chosen + d + PAGES.length) % PAGES.length; armed = null; tone(600, 0.04, 'sine', 0.1); }
     return drawMenu();
   }
-  if (side && inside) return $('pauseBody').children[row].change(side);
+  const picked = () => $('pauseBody').querySelectorAll('.setting')[row];
+  if (side && inside) return picked().change(side);
+  if (side > 0 && PAGES[chosen][0] === 'settings') return choose(chosen);
+  if ((k === 'Enter' || k === 'Space') && !e.repeat && inside) return picked().run?.();
   if ((k === 'Enter' || k === 'Space') && !e.repeat && !inside) choose(chosen);
 }
 function title() {
@@ -1576,9 +1650,9 @@ function showcase() { buildLevel(4); G.water = -7; me.g.visible = false; beacon.
 let film = null, bloomWas = 0;
 function playIntro() {
   initAudio(); resize(); hush(); ac?.resume(); lock();
-  film = makeFilm({ person, animate, weld, bergGeo, tone, env: scene.environment, play: (name) => {
+  film = makeFilm({ person, animate, weld, bergGeo, tone, rumble, env: scene.environment, play: (name) => {
     if (!ac || !clips[name]) return null;
-    const src = ac.createBufferSource(); src.buffer = clips[name]; src.connect(master); src.start(); return src;
+    const src = ac.createBufferSource(); src.buffer = clips[name]; src.connect(voiceBus); src.start(); return src;
   } });
   G.state = 'film'; renderPass.scene = film.scene; screen('film');
   renderer.toneMappingExposure = 0.85; bloomWas = bloom.strength; bloom.strength = bloomWas * 0.35;
@@ -1627,11 +1701,14 @@ const spotV = new THREE.Vector3();
 function update(dt) {
   G.t += dt; if (!L.sea) G.water += G.rate * (L.rise ?? 1) * dt;
   if (!P.driving) P.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2.2 * dt;
-  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-  const s = (keys.KeyD || (P.driving && keys.ArrowRight) ? 1 : 0) - (keys.KeyA || (P.driving && keys.ArrowLeft) ? 1 : 0);
+  P.yaw -= stick.rx * 2.8 * opts.stick / 100 * dt;
+  P.pitch = clamp(P.pitch - stick.ry * 2 * opts.stick / 100 * (opts.invert ? -1 : 1) * dt, -1.3, 1.3);
+  const jumping = keys.Space || stick.jump;
+  const f = clamp((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + (P.driving ? stick.gas || -stick.ly : -stick.ly), -1, 1);
+  const s = clamp((keys.KeyD || (P.driving && keys.ArrowRight) ? 1 : 0) - (keys.KeyA || (P.driving && keys.ArrowLeft) ? 1 : 0) + stick.lx, -1, 1);
   let depth = G.water - P.y, moving = false, run = false;
   if (P.driving) {
-    const stalled = depth > 0.8, brake = keys.Space;
+    const stalled = depth > 0.8, brake = jumping;
     const want = stalled || brake ? 0 : f * (f > 0 ? quad.top : 4);
     const old = quad.v;
     // gather speed gradually, brake hard, and coast when the pedal is released
@@ -1647,7 +1724,7 @@ function update(dt) {
     else if (Math.abs(x - quad.x) > Math.abs(z - quad.z) * 0.35 && carFits(x, quad.z, quad.yaw, quad.y)) { quad.x = x; quad.v *= 1 - dt * 1.5; }
     else if (Math.abs(z - quad.z) > Math.abs(x - quad.x) * 0.35 && carFits(quad.x, z, quad.yaw, quad.y)) { quad.z = z; quad.v *= 1 - dt * 1.5; }
     else {
-      if (Math.abs(quad.v) > 3) { tone(80, 0.3, 'square', 0.25, 35); quad.shake = 0.35; }
+      if (Math.abs(quad.v) > 3) { tone(80, 0.3, 'square', 0.25, 35); quad.shake = 0.35; rumble(0.8, 250); }
       quad.v = Math.abs(quad.v) > 2 ? quad.v * -0.25 : 0;
     }
     quad.y = floorAt(quad.x, quad.z); P.x = quad.x; P.z = quad.z; P.y = quad.y;
@@ -1661,9 +1738,9 @@ function update(dt) {
     if (stalled) say('The engine is flooded. Get off and climb.', 1);
   } else {
     moving = !!(f || s);
-    run = moving && (keys.ShiftLeft || keys.ShiftRight) && P.stamina > 1;
+    run = moving && (keys.ShiftLeft || keys.ShiftRight || stick.run) && P.stamina > 1;
     const wade = depth > 1.1 ? (P.belt ? 0.75 : 0.55) : depth > 0.35 ? 0.75 : 1;
-    const sp = (run ? 7 : 4.2) * wade * dt / (Math.hypot(f, s) || 1);
+    const sp = (run ? 7 : 4.2) * wade * dt / Math.max(1, Math.hypot(f, s));
     const ease = Math.min(1, dt * (P.ground ? 16 : 3));
     P.vx += ((-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * sp / dt - P.vx) * ease; P.vz += ((-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * sp / dt - P.vz) * ease;
     const dx = P.vx * dt, dz = P.vz * dt;
@@ -1675,13 +1752,13 @@ function update(dt) {
   P.stamina = clamp(P.stamina + (run ? -18 : 14) * dt, 0, 100);
   if (!P.driving) {
     const floor = L.sky && offShip(P.x, P.z) ? -30 : support(P.x, P.z, P.y);
-    if (keys.Space && P.ground && G.water - floor <= 1.35 && !P.jumpHeld) { P.vy = G.water - floor > 0.5 ? 4.6 : 6.2; P.ground = false; tone(180, 0.15, 'sine', 0.12, 320); }
-    P.jumpHeld = keys.Space;
+    if (jumping && P.ground && G.water - floor <= 1.35 && !P.jumpHeld) { P.vy = G.water - floor > 0.5 ? 4.6 : 6.2; P.ground = false; tone(180, 0.15, 'sine', 0.12, 320); }
+    P.jumpHeld = jumping;
     // stick to stairs on the way down instead of hopping off each step
     if (P.ground && P.y - floor < 0.4) P.y = floor;
     else {
       P.vy -= 15 * dt; P.y += P.vy * dt; P.ground = false;
-      if (P.y <= floor) { if (P.vy < -3) tone(90, 0.12, 'triangle', 0.25, 50); P.y = floor; P.vy = 0; P.ground = true; }
+      if (P.y <= floor) { if (P.vy < -3) { tone(90, 0.12, 'triangle', 0.25, 50); rumble(0.3, 90); } P.y = floor; P.vy = 0; P.ground = true; }
     }
     if (P.y <= floor) P.ground = true;
   }
@@ -1689,8 +1766,8 @@ function update(dt) {
   if (P.y < -1.5) return end(false, 'You went over the rail into the freezing sea.');
 
   let want = 1.65 + (moving ? Math.sin(G.t * (run ? 13 : 9)) * 0.04 : 0);
-  if (depth > 1.35 && !P.driving) want = Math.min(3.2, Math.max(want, P.belt ? depth + 0.28 : keys.Space && P.stamina > 0 ? depth + 0.15 : 0));
-  if (keys.Space && depth > 1.35 && !P.belt) P.stamina = Math.max(0, P.stamina - 30 * dt);
+  if (depth > 1.35 && !P.driving) want = Math.min(3.2, Math.max(want, P.belt ? depth + 0.28 : jumping && P.stamina > 0 ? depth + 0.15 : 0));
+  if (jumping && depth > 1.35 && !P.belt) P.stamina = Math.max(0, P.stamina - 30 * dt);
   eye += (want - eye) * Math.min(1, dt * 8);
   const under = depth > eye;
   P.breath = clamp(P.breath + (under ? -9 : 30) * dt, 0, 100);
@@ -1787,7 +1864,7 @@ function update(dt) {
     use.style.left = clamp((spotV.x + 1) * 50, 12, 88) + '%'; use.style.top = clamp((1 - spotV.y) * 50, 24, 76) + '%';
     $('useName').textContent = t.name; $('useAct').textContent = t.act;
   }
-  $('prompt').textContent = depth > 1.35 && !P.belt ? 'Hold Space to tread water' : '';
+  $('prompt').textContent = depth > 1.35 && !P.belt ? `Hold ${padInUse ? 'A' : 'Space'} to tread water` : '';
 
   if (depth > 0.15) speak('water', 1e9);
   if (under && P.breath < 45) speak('air', 20);
@@ -1804,23 +1881,70 @@ function update(dt) {
   }
 }
 
-let prev = performance.now();
+/* ---------- gamepad ---------- */
+const stick = { lx: 0, ly: 0, rx: 0, ry: 0, gas: 0, run: false, jump: false };
+let padInUse = false, before = [], repeatAt = 0, heldDir = '';
+function gamepad(evenIfOff) {
+  if (!opts.padOn && !evenIfOff) return null;
+  return [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected) || null;
+}
+function rumble(strength, ms) {
+  if (!opts.rumble || !padInUse) return;
+  gamepad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: strength * 0.6 })?.catch?.(() => {});
+}
+function device(pad) {
+  if (padInUse === pad) return;
+  padInUse = pad;
+  $('useKey').textContent = pad ? 'X' : 'E';
+  if (G.state === 'pause') drawMenu();
+}
+const press = (code) => menuKey({ code, repeat: false, preventDefault() {} });
+function pollPad(now) {
+  const g = gamepad();
+  Object.assign(stick, { lx: 0, ly: 0, rx: 0, ry: 0, gas: 0, run: false, jump: false });
+  if (!g) { before = []; return; }
+  const down = g.buttons.map((b) => b.pressed || b.value > 0.5), was = before, hit = (i) => down[i] && !was[i];
+  const axis = (v = 0) => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
+  const lx = axis(g.axes[0]), ly = axis(g.axes[1]), rx = axis(g.axes[2]), ry = axis(g.axes[3]);
+  if (down.some(Boolean) || lx || ly || rx || ry) device(true);
+  before = down;
+  if (G.state === 'play') {
+    Object.assign(stick, { lx: clamp(lx + (down[15] ? 1 : 0) - (down[14] ? 1 : 0), -1, 1), ly: clamp(ly + (down[13] ? 1 : 0) - (down[12] ? 1 : 0), -1, 1), rx, ry, gas: (g.buttons[7]?.value || 0) - (g.buttons[6]?.value || 0), run: !!(down[4] || down[10]), jump: !!down[0] });
+    if (hit(2)) interact(); else if (hit(1)) whistle(); else if (hit(3)) cycleView(); else if (hit(5)) honk(); else if (hit(9) || hit(8)) pause();
+    return;
+  }
+  if (G.state === 'film') { if (hit(0) || hit(9)) skipFilm(); return; }
+  if (G.state === 'menu') { if (hit(0) || hit(9)) playIntro(); return; }
+  if (G.state === 'over') { if (hit(0) || hit(9)) ($('retry').hidden ? $('again') : $('retry')).click(); return; }
+  // in the pause menu: one step per push, repeating while held
+  const dir = down[12] || ly < -0.6 ? 'ArrowUp' : down[13] || ly > 0.6 ? 'ArrowDown' : down[14] || lx < -0.6 ? 'ArrowLeft' : down[15] || lx > 0.6 ? 'ArrowRight' : '';
+  if (dir && (dir !== heldDir || now > repeatAt)) { repeatAt = now + (dir !== heldDir ? 380 : 140); press(dir); }
+  heldDir = dir;
+  if (hit(9)) press('KeyP'); else if (hit(0)) press('Enter'); else if (hit(1)) press('Escape');
+}
+addEventListener('gamepadconnected', () => { if (G.state === 'play') say('Controller connected.', 2.5); if (G.state === 'pause') drawMenu(); });
+addEventListener('gamepaddisconnected', () => { device(false); if (G.state === 'play') pause(); else if (G.state === 'pause') drawMenu(); });
+addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 4) device(false); });
+
+let prev = performance.now(), frames = 0, since = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  frames++; if (now - since > 500) { $('fps').textContent = `${Math.round(frames * 1000 / (now - since))} fps`; frames = 0; since = now; }
+  pollPad(now);
   if (G.state === 'play') update(dt);
   if (G.state === 'film') runFilm(dt);
   if (G.state === 'menu') { camera.position.set(14 + Math.sin(now / 5000) * 3, 6, 24); camera.rotation.set(-0.16, -1.45 + Math.sin(now / 9000) * 0.4, 0); }
   waterU.time.value = now / 1000; if (!film) water.position.y = G.water;
-  if (quality === 'high') composer.render(); else renderer.render(film ? film.scene : scene, camera);
+  if (opts.glow) composer.render(); else renderer.render(film ? film.scene : scene, camera);
   requestAnimationFrame(frame);
 }
 $('play').onclick = playIntro;
 $('skip').onclick = skipFilm;
 $('again').onclick = () => { view = 0; G.savedAtStart = 0; begin(0); };
 $('retry').onclick = () => begin(level);
-$('quality').onchange = (e) => { quality = e.target.value; sun.castShadow = quality === 'high'; resize(); };
-renderer.toneMappingExposure = opts.bright / 100;
-resize(); showcase(); screen('menu');
+$('quality').onchange = (e) => { opts.graphics = e.target.value; Object.assign(opts, PRESETS[opts.graphics]); apply(); };
+$('difficulty').onchange = (e) => { opts.difficulty = e.target.value; apply(); };
+apply(); showcase(); screen('menu');
 requestAnimationFrame(frame);
 // F11 switches full screen inside the Windows app
 addEventListener('keydown', async (e) => {

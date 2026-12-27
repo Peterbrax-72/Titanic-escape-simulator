@@ -59,6 +59,11 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
 .bar-top,.bar-bottom{position:absolute;left:0;right:0;height:11vh;background:#000}.bar-top{top:0}.bar-bottom{bottom:0;display:grid;place-items:center;padding:0 16px}
 #filmText{font-size:clamp(14px,2.4vh,21px);text-align:center;max-width:70ch}
 #skip{position:absolute;right:16px;top:calc(11vh + 12px);opacity:.8}
+#fps{position:fixed;top:4px;left:50%;transform:translateX(-50%);font-size:12px;color:var(--dim);z-index:5;pointer-events:none;font-variant-numeric:tabular-nums}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;max-width:520px;margin-bottom:10px;padding:5px 8px;border-left:3px solid transparent}
+.tabs button{background:#0b1b24;color:var(--ink);padding:6px 16px}.tabs button.on{background:var(--brass);color:#1a1206}
+#paused .setting{max-width:520px}#paused .setting:not(.tabs){grid-template-columns:1fr auto minmax(90px,auto) auto}#paused .setting.tabs{display:flex}#paused .setting.act{display:block}
+.status{color:var(--brass);margin:0 0 8px;font-weight:600}#paused dl.layout{margin-top:14px;font-size:14px;gap:3px 24px}
 </style>
 <!--fonts-->
 <canvas id="view"></canvas>
@@ -68,7 +73,7 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
   <div id="top"><div id="deckName"></div><div id="goal"></div><div>Q · whistle · H · horn · C · camera: <span id="viewName">First person</span></div></div>
   <canvas id="map" width="200" height="128"></canvas>
   <div id="guide"><span id="arrow">▲</span><span id="dist"></span></div>
-  <div id="dot"></div><div id="use" hidden><b>E</b><span><small id="useName"></small><span id="useAct"></span></span></div><div id="prompt"></div><div id="msg" aria-live="polite"></div>
+  <div id="dot"></div><div id="use" hidden><b id="useKey">E</b><span><small id="useName"></small><span id="useAct"></span></span></div><div id="prompt"></div><div id="msg" aria-live="polite"></div>
   <div id="bars">Warmth<div class="bar"><i id="warmth"></i></div>Breath<div class="bar"><i id="breath"></i></div>Stamina<div class="bar"><i id="stamina"></i></div></div>
   <div id="info"><div id="time"></div><div id="waterInfo"></div></div>
 </div>
@@ -77,10 +82,11 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
   <div class="row">
     <button id="play">Start escape</button>
     <label>Difficulty <select id="difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
-    <label>Graphics <select id="quality"><option value="high">High</option><option value="low">Low (older PCs)</option></select></label>
+    <label>Graphics <select id="quality"><option value="low">Low (older PCs)</option><option value="medium">Medium</option><option value="high" selected>High</option><option value="ultra">Ultra</option><option value="custom" hidden>Custom</option></select></label>
   </div>
   <p class="keys" id="menuNote">F11 full screen</p>
 </div>
+<div id="fps" hidden></div>
 <div id="paused" hidden>
   <nav id="pauseList" aria-label="Pause menu"></nav>
   <section><h2 id="pauseTitle">Paused</h2><div id="pauseBody"></div></section>

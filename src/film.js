@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { std, MAT, water } from './kit.js';
 
-export function makeFilm({ person, animate, weld, bergGeo, tone, play, env }) {
+export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, env }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x03070d);
   scene.fog = new THREE.FogExp2(0x050c15, 0.0042);
@@ -105,6 +105,7 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, play, env }) {
       aim(cam, 30 + k * 8 + (Math.random() - 0.5) * shake, 27 - k * 4 + (Math.random() - 0.5) * shake, 46 - k * 4, 62, 3, 7);
       if (hit > 0) {
         cue('crash', () => {
+          rumble(1, 1800);
           tone(70, 3.5, 'sawtooth', 0.55, 24); tone(900, 2.4, 'sawtooth', 0.06, 160); setTimeout(() => tone(46, 2.5, 'square', 0.2, 20), 500);
           for (const c of chips) { c.position.set(60 + Math.random() * 6, 4 + Math.random() * 8, 7 + Math.random() * 3); c.userData.v.set(-2 - Math.random() * 7, Math.random() * 5, (Math.random() - 0.3) * 4); }
         });
