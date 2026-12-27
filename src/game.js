@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { LEVELS } from './levels.js';
 import { VOICES, LINES, WHO } from './voices.js';
+import { makeFilm } from './film.js';
 import { rnd, std, MAT, water, waterU, makeFan, reseed } from './kit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,8 +29,10 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 for (const m of Object.values(MAT)) if (m.map) { m.bumpMap = m.map; m.bumpScale = 1.5; }
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.5, 0.88));
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.5, 0.88);
+composer.addPass(bloom);
 composer.addPass(new OutputPass());
 let quality = 'high';
 function resize() {
@@ -937,16 +940,20 @@ function moveDebris(dt) {
 }
 
 // icebergs, an island with a lit jetty, the sinking ship behind, and the people you saved
+// jagged peaks: push every point of a fine sphere in or out by its own direction, so seams stay closed
+function bergGeo(r, seed) {
+  const geo = new THREE.IcosahedronGeometry(r, 3), at = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < at.count; i++) {
+    v.fromBufferAttribute(at, i); const n = v.clone().normalize();
+    const k = 1 + 0.22 * Math.sin(n.x * 5 + seed) * Math.sin(n.z * 4 - seed) + 0.14 * Math.sin((n.x + n.y * 2 - n.z) * 9 + seed) + 0.3 * Math.max(0, n.y) ** 3 * Math.abs(Math.sin(n.x * 7 + n.z * 6));
+    at.setXYZ(i, v.x * k, v.y * k * (n.y > 0 ? 1.15 : 0.6), v.z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 function buildSea() {
   const berg = (x, z, r) => {
-    // jagged peaks: push every point of a fine sphere in or out by its own direction, so seams stay closed
-    const geo = new THREE.IcosahedronGeometry(r, 3), at = geo.attributes.position, v = new THREE.Vector3(), seed = rnd() * 9;
-    for (let i = 0; i < at.count; i++) {
-      v.fromBufferAttribute(at, i); const n = v.clone().normalize();
-      const k = 1 + 0.22 * Math.sin(n.x * 5 + seed) * Math.sin(n.z * 4 - seed) + 0.14 * Math.sin((n.x + n.y * 2 - n.z) * 9 + seed) + 0.3 * Math.max(0, n.y) ** 3 * Math.abs(Math.sin(n.x * 7 + n.z * 6));
-      at.setXYZ(i, v.x * k, v.y * k * (n.y > 0 ? 1.15 : 0.6), v.z * k);
-    }
-    geo.computeVertexNormals();
+    const geo = bergGeo(r, rnd() * 9);
     const m = part(geo, MAT.ice, x, r * 0.1, z, world); m.rotation.y = rnd() * 6;
     solids.push({ x: x - r * 0.75, z: z - r * 0.75, w: r * 1.5, d: r * 1.5, y0: 0, y1: 99 });
   };
@@ -1224,7 +1231,7 @@ const say = (text, s = 3) => { $('msg').textContent = text; msgT = s; };
 // the story and the controls arrive one caption at a time once the game is running
 const INTRO = [
   ['15 April 1912. The ship has struck ice and the sea is coming in.', 4.5],
-  ['Move with W A S D. Look with the mouse. Shift runs. Space jumps, even over guard rails.', 5],
+  ['Move with the arrow keys. Look with the mouse. Shift runs. Space jumps, even over guard rails.', 5],
   ['Follow the green light and the arrow to your next goal.', 4.5],
   ['Press E at the motorbike to ride it. It saves the long walk.', 4.5],
   ['E opens doors, boards vehicles and helps people. Keys and floats are picked up as you walk over them.', 6],
@@ -1244,7 +1251,7 @@ const clips = {}, said = {};
 function initAudio() {
   if (ac) { ac.resume(); return; }
   try {
-    ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0.5; master.connect(ac.destination);
+    ac = new AudioContext(); master = ac.createGain(); master.gain.value = opts.volume / 100; master.connect(ac.destination);
     const buf = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = buf.getChannelData(0);
     let last = 0; for (let i = 0; i < d.length; i++) { last = (last + (Math.random() * 2 - 1) * 0.04) * 0.99; d[i] = last; }
     const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
@@ -1433,7 +1440,9 @@ addEventListener('keydown', (e) => {
   if (!e.repeat && e.code === 'KeyQ' && G.state === 'play') whistle();
   if (!e.repeat && e.code === 'KeyH' && G.state === 'play') honk();
   if (!e.repeat && e.code === 'KeyC' && G.state === 'play') cycleView();
-  if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape')) { if (G.state === 'play') pause(); else if (G.state === 'pause' && e.code === 'KeyP') resume(); }
+  if (G.state === 'film') { if (!e.repeat && /^(Space|Enter|Escape)$/.test(e.code)) { e.preventDefault(); skipFilm(); } return; }
+  if (G.state === 'pause') return menuKey(e);
+  if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape') && G.state === 'play') pause();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Space' && G.state === 'play') e.preventDefault(); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (G.state === 'play') pause(); });
@@ -1441,11 +1450,11 @@ let held = false, wasLocked = false;
 const lock = () => { try { $('view').requestPointerLock()?.catch?.(() => {}); } catch {} };
 $('view').addEventListener('mousedown', () => { held = true; if (G.state === 'play' && !document.pointerLockElement) lock(); });
 addEventListener('mouseup', () => (held = false));
-addEventListener('mousemove', (e) => { if (G.state === 'play' && (document.pointerLockElement || held)) { P.yaw -= e.movementX * 0.0024; P.pitch = clamp(P.pitch - e.movementY * 0.0024, -1.3, 1.3); } });
+addEventListener('mousemove', (e) => { if (G.state === 'play' && (document.pointerLockElement || held)) { const k = 0.0024 * opts.mouse / 100; P.yaw -= e.movementX * k; P.pitch = clamp(P.pitch - e.movementY * k, -1.3, 1.3); } });
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) wasLocked = true; else if (wasLocked && G.state === 'play') { wasLocked = false; pause(); } });
 
 /* ---------- game flow ---------- */
-function screen(id) { for (const s of ['menu', 'paused', 'over']) $(s).hidden = s !== id; $('hud').hidden = id === 'menu'; }
+function screen(id) { for (const s of ['menu', 'paused', 'over', 'film']) $(s).hidden = s !== id; $('hud').hidden = id === 'menu' || id === 'film' || id === 'paused'; }
 function begin(n) {
   initAudio(); resize();
   for (const k in said) delete said[k];
@@ -1454,8 +1463,136 @@ function begin(n) {
   Object.assign(G, { bumps: 0, state: 'play', t: n ? G.t : 0, saved: n ? G.savedAtStart : 0, rate: RATES[$('difficulty').value] });
   buildLevel(n); setView(view); screen(null); lock(); arrive();
 }
-function pause() { G.state = 'pause'; ac?.suspend(); screen('paused'); document.exitPointerLock?.(); }
+/* ---------- the pause menu ---------- */
+const opts = { volume: 50, mouse: 100, bright: 115 };
+try { Object.assign(opts, JSON.parse(localStorage.getItem('titanic-options') || '{}')); } catch {}
+const PAGES = [['resume', 'Resume'], ['map', 'Map'], ['brief', 'Brief'], ['stats', 'Stats'], ['options', 'Options'], ['controls', 'Controls'], ['deck', 'Restart deck'], ['new', 'Start over'], ['title', 'Quit to title']];
+if (window.__TAURI__) PAGES.push(['quit', 'Quit game']);
+let chosen = 0, inside = false, row = 0, pausedAt = 0, armed = null;
+function pause() {
+  G.state = 'pause'; pausedAt = performance.now(); ac?.suspend(); for (const k in keys) keys[k] = false;
+  chosen = 1; inside = false; armed = null; screen('paused'); drawMenu(); document.exitPointerLock?.();
+}
 function resume() { G.state = 'play'; screen(null); ac?.resume(); lock(); }
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+function setting(label, value, change) {
+  const line = el('div', undefined, 'setting'), less = el('button', '‹'), more = el('button', '›');
+  less.setAttribute('aria-label', `Lower ${label}`); more.setAttribute('aria-label', `Raise ${label}`);
+  less.onclick = () => change(-1); more.onclick = () => change(1);
+  line.change = change; line.append(el('span', label), less, el('b', value), more);
+  return line;
+}
+function set(key, by, low, high, step) {
+  opts[key] = clamp(opts[key] + by * step, low, high);
+  if (master) master.gain.value = opts.volume / 100;
+  renderer.toneMappingExposure = opts.bright / 100;
+  try { localStorage.setItem('titanic-options', JSON.stringify(opts)); } catch {}
+  drawMenu();
+}
+function cycle(id, by) {
+  const s = $(id); s.selectedIndex = clamp(s.selectedIndex + by, 0, s.options.length - 1);
+  if (id === 'quality') s.onchange({ target: s }); else G.rate = RATES[s.value];
+  drawMenu();
+}
+const picked = (id) => $(id).options[$(id).selectedIndex].text.split(' (')[0];
+function drawMenu() {
+  const [id, title] = PAGES[chosen], list = $('pauseList'), body = $('pauseBody');
+  list.replaceChildren(...PAGES.map(([, name], i) => {
+    const b = el('button', armed === i ? 'Press again to confirm' : name, i === chosen ? 'on' : '');
+    b.onclick = () => choose(i);
+    return b;
+  }));
+  $('pauseTitle').textContent = id === 'resume' ? 'Paused' : title;
+  body.replaceChildren();
+  if (id === 'map') {
+    const c = el('canvas'); c.width = 900; c.height = 576; body.append(c);
+    drawMap(goalSpot(), c.getContext('2d'), 900, 576);
+    body.append(el('p', 'White arrow: you · Green ring: your goal · Pink: people waiting · Red: vehicles', 'note'));
+  } else if (id === 'brief') {
+    body.append(el('h3', L.name), el('p', 'RMS Titanic has struck an iceberg. Escape the flooding decks, save who you can, and take them by lifeboat to the island.'));
+    const ol = el('ol');
+    L.steps.forEach((s, i) => ol.append(el('li', s.text || 'Cross the open sea to the island', i < G.step ? 'done' : i === G.step ? 'now' : '')));
+    body.append(ol);
+  } else if (id === 'stats' || id === 'resume') {
+    const rows = [['Deck', `${level + 1} of ${LEVELS.length} · ${L.name}`], ['Time aboard', clock(G.t)], ['People saved', G.saved], ['People knocked down', G.bumps], ['Following you', people.filter((q) => q.state === 'following').length], ['Difficulty', picked('difficulty')]];
+    const table = el('dl'); for (const [a, b] of rows) table.append(el('dt', a), el('dd', String(b))); body.append(table);
+    if (id === 'stats') for (const [name, key] of [['Warmth', 'warmth'], ['Breath', 'breath'], ['Stamina', 'stamina']]) {
+      const bar = el('div', name, 'meter'), fill = el('i'); fill.style.width = Math.max(0, P[key]) + '%'; fill.id = 'm-' + key; bar.append(el('span')); bar.lastChild.append(fill); body.append(bar);
+    }
+  } else if (id === 'options') {
+    body.append(
+      setting('Sound volume', opts.volume + '%', (d) => set('volume', d, 0, 100, 10)),
+      setting('Mouse speed', opts.mouse + '%', (d) => set('mouse', d, 40, 220, 20)),
+      setting('Brightness', opts.bright + '%', (d) => set('bright', d, 75, 175, 10)),
+      setting('Graphics', picked('quality'), (d) => cycle('quality', d)),
+      setting('Difficulty', picked('difficulty'), (d) => cycle('difficulty', d)));
+    if (inside) body.children[row]?.classList.add('on');
+  } else if (id === 'controls') {
+    const table = el('dl');
+    for (const [a, b] of [['↑ ↓', 'Walk or drive forward and back'], ['← →', 'Turn, or steer a vehicle'], ['Mouse', 'Look around'], ['Shift', 'Run'], ['Space', 'Jump, climb rails, brake'], ['E', 'Doors, vehicles, people, lever'], ['Q', 'Whistle your group to you'], ['H', 'Horn'], ['C', 'Change camera'], ['Esc or P', 'Pause'], ['F11', 'Full screen']]) table.append(el('dt', a), el('dd', b));
+    body.append(table);
+  } else body.append(el('p', { deck: 'Start this deck again. Progress on it is lost.', new: 'Begin the whole voyage again from E Deck.', title: 'Go back to the title screen. This run is not saved.', quit: 'Close the game. This run is not saved.' }[id]));
+  $('pauseHint').textContent = inside ? '↑ ↓ choose · ← → change · Esc back' : '↑ ↓ choose · Enter select · Esc resume';
+}
+function choose(i) {
+  const id = PAGES[i][0], confirm = ['deck', 'new', 'title', 'quit'].includes(id);
+  chosen = i; inside = false;
+  if (id === 'resume') return resume();
+  if (confirm && armed !== i) { armed = i; return drawMenu(); }
+  armed = null;
+  if (id === 'deck') return begin(level);
+  if (id === 'new') { view = 0; G.savedAtStart = 0; return begin(0); }
+  if (id === 'title') return title();
+  if (id === 'quit') return window.__TAURI__.window.getCurrentWindow().close();
+  if (id === 'options') { inside = true; row = 0; }
+  drawMenu();
+}
+function menuKey(e) {
+  const k = e.code;
+  if (/^(Arrow|Space|Enter)/.test(k)) e.preventDefault();
+  const up = k === 'ArrowUp' || k === 'KeyW', down = k === 'ArrowDown' || k === 'KeyS', side = (k === 'ArrowRight' || k === 'KeyD' ? 1 : 0) - (k === 'ArrowLeft' || k === 'KeyA' ? 1 : 0);
+  if (k === 'KeyP') return resume();
+  // the same Esc press that released the mouse must not close the menu again
+  if (k === 'Escape' || k === 'Backspace') {
+    if (e.repeat || performance.now() - pausedAt < 400) return;
+    if (inside) { inside = false; return drawMenu(); }
+    return resume();
+  }
+  if (up || down) {
+    const d = down ? 1 : -1;
+    if (inside) row = (row + d + 5) % 5; else { chosen = (chosen + d + PAGES.length) % PAGES.length; armed = null; tone(600, 0.04, 'sine', 0.1); }
+    return drawMenu();
+  }
+  if (side && inside) return $('pauseBody').children[row].change(side);
+  if ((k === 'Enter' || k === 'Space') && !e.repeat && !inside) choose(chosen);
+}
+function title() {
+  G.state = 'menu'; hush(); if (engineGain) engineGain.gain.value = 0; ac?.resume();
+  showcase(); screen('menu');
+}
+function showcase() { buildLevel(4); G.water = -7; me.g.visible = false; beacon.visible = false; lamps.forEach((l, i) => pool[i]?.position.copy(l)); }
+
+/* ---------- the opening cutscene ---------- */
+let film = null, bloomWas = 0;
+function playIntro() {
+  initAudio(); resize(); hush(); ac?.resume(); lock();
+  film = makeFilm({ person, animate, weld, bergGeo, tone, env: scene.environment, play: (name) => {
+    if (!ac || !clips[name]) return null;
+    const src = ac.createBufferSource(); src.buffer = clips[name]; src.connect(master); src.start(); return src;
+  } });
+  G.state = 'film'; renderPass.scene = film.scene; screen('film');
+  renderer.toneMappingExposure = 0.85; bloomWas = bloom.strength; bloom.strength = bloomWas * 0.35;
+}
+function skipFilm() {
+  if (!film) return;
+  film.end(); film = null; renderPass.scene = scene;
+  renderer.toneMappingExposure = opts.bright / 100; bloom.strength = bloomWas;
+  view = 0; G.savedAtStart = 0; begin(0);
+}
+function runFilm(dt) {
+  const going = film.step(dt, camera, (text, fade) => { if ($('filmText').textContent !== text) $('filmText').textContent = text; $('filmFade').style.opacity = fade; });
+  if (!going) skipFilm();
+}
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function end(won, why) {
   G.state = 'over'; document.exitPointerLock?.();
@@ -1468,19 +1605,19 @@ function end(won, why) {
 }
 
 /* ---------- the map ---------- */
-const map = $('map').getContext('2d');
-function drawMap(spot) {
-  const k = Math.min(200 / L.w, 128 / L.d), ox = (200 - L.w * k) / 2, oz = (128 - L.d * k) / 2;
+const miniMap = $('map').getContext('2d');
+function drawMap(spot, map = miniMap, W = 200, H = 128) {
+  const k = Math.min(W / L.w, H / L.d), ox = (W - L.w * k) / 2, oz = (H - L.d * k) / 2, big = W / 200;
   const rect = (c, x, z, w, d) => { map.fillStyle = c; map.fillRect(ox + x * k, oz + z * k, Math.max(1, w * k), Math.max(1, d * k)); };
-  const dot = (c, x, z, r = 2.5) => { map.fillStyle = c; map.beginPath(); map.arc(ox + x * k, oz + z * k, r, 0, 7); map.fill(); };
-  map.clearRect(0, 0, 200, 128); rect('#12252d', 0, 0, L.w, L.d);
+  const dot = (c, x, z, r = 2.5) => { map.fillStyle = c; map.beginPath(); map.arc(ox + x * k, oz + z * k, r * big * 0.8 + r * 0.2, 0, 7); map.fill(); };
+  map.clearRect(0, 0, W, H); rect('#12252d', 0, 0, L.w, L.d);
   for (const p of L.platforms) rect('#1f4350', p.x, p.z, p.w, p.d);
   for (const s of L.stairs) for (let z = 0; z < s.d; z += 1.6) rect('#4a7f8f', s.x, s.z + z, s.w, 0.7);
   for (const s of solids) if (!s.off) rect('#8a7450', s.x, s.z, s.w, s.d);
   for (const p of people) if (p.state === 'waiting') dot('#ff8d7a', p.x, p.z);
   for (const r of rides) if (!P.driving || r !== quad) dot('#e04a3a', r.x, r.z, r.kind === 'bus' ? 5 : 3.5);
-  if (spot) { map.strokeStyle = '#4ee39a'; map.lineWidth = 2; map.beginPath(); map.arc(ox + spot.x * k, oz + spot.z * k, 5 + Math.sin(G.t * 5), 0, 7); map.stroke(); }
-  map.save(); map.translate(ox + P.x * k, oz + P.z * k); map.rotate(-P.yaw);
+  if (spot) { map.strokeStyle = '#4ee39a'; map.lineWidth = 2 * big; map.beginPath(); map.arc(ox + spot.x * k, oz + spot.z * k, (5 + Math.sin(G.t * 5)) * big, 0, 7); map.stroke(); }
+  map.save(); map.translate(ox + P.x * k, oz + P.z * k); map.rotate(-P.yaw); map.scale(big, big);
   map.fillStyle = '#fff'; map.beginPath(); map.moveTo(0, -6); map.lineTo(4, 4); map.lineTo(-4, 4); map.fill(); map.restore();
 }
 
@@ -1671,18 +1808,19 @@ let prev = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
   if (G.state === 'play') update(dt);
+  if (G.state === 'film') runFilm(dt);
   if (G.state === 'menu') { camera.position.set(14 + Math.sin(now / 5000) * 3, 6, 24); camera.rotation.set(-0.16, -1.45 + Math.sin(now / 9000) * 0.4, 0); }
-  waterU.time.value = now / 1000; water.position.y = G.water;
-  if (quality === 'high') composer.render(); else renderer.render(scene, camera);
+  waterU.time.value = now / 1000; if (!film) water.position.y = G.water;
+  if (quality === 'high') composer.render(); else renderer.render(film ? film.scene : scene, camera);
   requestAnimationFrame(frame);
 }
-$('play').onclick = () => { view = 0; G.savedAtStart = 0; begin(0); };
-$('again').onclick = $('restart').onclick = $('play').onclick;
+$('play').onclick = playIntro;
+$('skip').onclick = skipFilm;
+$('again').onclick = () => { view = 0; G.savedAtStart = 0; begin(0); };
 $('retry').onclick = () => begin(level);
-$('resume').onclick = resume;
 $('quality').onchange = (e) => { quality = e.target.value; sun.castShadow = quality === 'high'; resize(); };
-resize(); buildLevel(4); G.water = -7; me.g.visible = false; beacon.visible = false;
-lamps.forEach((l, i) => pool[i]?.position.copy(l)); screen('menu');
+renderer.toneMappingExposure = opts.bright / 100;
+resize(); showcase(); screen('menu');
 requestAnimationFrame(frame);
 // F11 switches full screen inside the Windows app
 addEventListener('keydown', async (e) => {

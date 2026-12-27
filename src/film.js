@@ -1,0 +1,167 @@
+// The opening cutscene: how the voyage turned into an escape. Built from the same parts as the game.
+import * as THREE from 'three';
+import { std, MAT, water } from './kit.js';
+
+export function makeFilm({ person, animate, weld, bergGeo, tone, play, env }) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x03070d);
+  scene.fog = new THREE.FogExp2(0x050c15, 0.0042);
+  scene.environment = env; scene.environmentIntensity = 0.3;
+  const add = (geo, mat, x, y, z, to = scene) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); to.add(m); return m; };
+  const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const moonLight = new THREE.DirectionalLight(0xa9c4ff, 1.5); moonLight.position.set(30, 50, 60);
+  scene.add(new THREE.HemisphereLight(0x5d7fa8, 0x10141c, 0.9), moonLight);
+  add(new THREE.SphereGeometry(9, 32, 20), new THREE.MeshBasicMaterial({ color: 0xdfe9ff, fog: false }), -160, 120, -380);
+  const stars = new Float32Array(1800 * 3);
+  for (let i = 0; i < 1800; i++) { const a = Math.random() * 7, e = Math.asin(Math.random()) * 0.98 + 0.02; stars.set([Math.cos(a) * Math.cos(e) * 420, Math.sin(e) * 420, Math.sin(a) * Math.cos(e) * 420], i * 3); }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.1, fog: false })));
+
+  /* the liner: bow toward +x, waterline at y = 0 */
+  const ship = new THREE.Group(), hull = new THREE.Group(); scene.add(ship); ship.add(hull);
+  const black = std({ color: 0x14161b, roughness: 0.45, metalness: 0.5 }), red = std({ color: 0x6e1f1a, roughness: 0.6 }), white = std({ color: 0xa9aea9, roughness: 0.7 });
+  const buff = std({ color: 0xc98f4a, roughness: 0.5 }), deck = std({ color: 0x7a5a38 }), glow = new THREE.MeshBasicMaterial({ color: 0xffd58a });
+  const outline = (k) => {
+    const s = new THREE.Shape();
+    s.moveTo(-40, -6 * k); s.lineTo(20, -6 * k); s.quadraticCurveTo(38, -5 * k, 47, 0); s.quadraticCurveTo(38, 5 * k, 20, 6 * k); s.lineTo(-40, 6 * k); s.quadraticCurveTo(-48, 5 * k, -48, 0); s.quadraticCurveTo(-48, -5 * k, -40, -6 * k);
+    return s;
+  };
+  const slab = (k, from, to, mat) => add(new THREE.ExtrudeGeometry(outline(k), { depth: to - from, bevelEnabled: false, curveSegments: 24 }).rotateX(-Math.PI / 2), mat, 0, from, 0, hull);
+  slab(0.97, -2, 0.9, red); slab(1, 0.9, 6.2, black); slab(1.005, 6.2, 6.6, white); slab(0.97, 6.6, 6.75, deck);
+  add(box(58, 2.2, 9), white, -4, 7.85, 0, hull); add(box(50, 1.6, 8), white, -5, 9.75, 0, hull); add(box(6, 2.4, 9.4), white, 22, 10, 0, hull);
+  for (let x = -40; x <= 34; x += 1.35) for (const [y, z] of [[2.2, 6.02], [3.7, 6.02], [5.2, 6.02]]) if (x < 19 && Math.random() < 0.85) for (const side of [-1, 1]) add(box(0.34, 0.34, 0.06), glow, x, y, z * side, hull);
+  for (let x = -31; x <= 23; x += 1.6) for (const side of [-1, 1]) add(box(0.8, 0.55, 0.06), glow, x, 7.9, 4.52 * side, hull);
+  for (let x = -28; x <= 18; x += 7) for (const side of [-1, 1]) add(new THREE.CapsuleGeometry(0.6, 2.4, 4, 10).rotateZ(Math.PI / 2), white, x, 11.2, 4.4 * side, hull);
+  for (const x of [16, 3, -10, -23]) {
+    const f = new THREE.Group(); f.position.set(x, 10.4, 0); f.rotation.z = 0.12; hull.add(f);
+    add(new THREE.CylinderGeometry(2, 2.1, 8, 24), buff, 0, 4, 0, f); add(new THREE.CylinderGeometry(2.02, 2.02, 2, 24), black, 0, 8.6, 0, f);
+    weld(f);
+  }
+  for (const x of [31, -38]) { add(new THREE.CylinderGeometry(0.16, 0.3, 22, 10), deck, x, 17, 0, hull); add(box(0.1, 0.1, 9), deck, x, 25, 0, hull); }
+  const nest = new THREE.Group(); nest.position.set(31, 19.4, 0); hull.add(nest);
+  add(new THREE.CylinderGeometry(1.1, 0.95, 1.05, 24, 1, true), std({ color: 0xbfc3bd, side: THREE.DoubleSide }), 0.3, 0.3, 0, nest); add(new THREE.CylinderGeometry(1, 1, 0.1, 24), deck, 0.3, -0.2, 0, nest);
+  const lookout = person('crew'); lookout.g.position.set(0.55, -0.2, 0); lookout.g.rotation.y = -Math.PI / 2; nest.add(lookout.g);
+  const bell = add(new THREE.CylinderGeometry(0.1, 0.22, 0.3, 14), MAT.brass, 1.15, 1.5, 0.5, nest);
+  for (const g of [hull]) weld(g);
+  const nestLamp = new THREE.PointLight(0xffc57a, 14, 9, 1.6); nestLamp.position.set(29.6, 22, 1.5); hull.add(nestLamp);
+
+  // smoke drifting back from the funnels
+  const smoke = [], smokeMat = new THREE.MeshBasicMaterial({ color: 0x222a33, transparent: true, opacity: 0.22, depthWrite: false });
+  for (let i = 0; i < 48; i++) { const m = add(new THREE.SphereGeometry(1.4, 10, 8), smokeMat, 0, 0, 0, ship); m.userData = { n: i % 4, age: i / 48 }; smoke.push(m); }
+
+  /* the ice */
+  const ice = MAT.ice.clone(); ice.color.multiplyScalar(0.55); ice.emissive?.multiplyScalar(0.25); ice.flatShading = true;
+  const berg = add(bergGeo(13, 3.1), ice, 80, 1, 16);
+  const chips = Array.from({ length: 50 }, () => { const m = add(new THREE.IcosahedronGeometry(0.2 + Math.random() * 0.45, 0), MAT.ice, 0, -50, 0); m.userData.v = new THREE.Vector3(); return m; });
+
+  /* a flooding passageway below decks, set well away from the sea */
+  const below = new THREE.Group(); below.position.y = 300; scene.add(below);
+  add(box(6, 0.3, 22), MAT.plate, 0, -0.15, -6, below);
+  for (const x of [-3, 3]) add(box(0.3, 4, 22), MAT.third, x, 2, -6, below);
+  add(box(6, 0.3, 22), MAT.third, 0, 4.1, -6, below); add(box(6, 4, 0.3), MAT.third, 0, 2, -17, below);
+  add(box(1.6, 2.8, 0.1), MAT.wood, 0, 1.4, -16.8, below);
+  for (const [x, z] of [[-2.2, -4], [2.1, -9], [-2, -12]]) add(new THREE.CylinderGeometry(0.4, 0.4, 0.9, 16), MAT.crate, x, 0.45, z, below);
+  const lamps = [-2, -8, -14].map((z) => { add(new THREE.SphereGeometry(0.16, 12, 10), MAT.lamp, 0, 3.75, z, below); const l = new THREE.PointLight(0xffc27a, 9, 14, 1.5); l.position.set(0, 3.4, z); below.add(l); return l; });
+  const flood = add(new THREE.PlaneGeometry(5.7, 22).rotateX(-Math.PI / 2), std({ color: 0x1d6c74, transparent: true, opacity: 0.78, roughness: 0.08, metalness: 0.4 }), 0, 0, -6, below);
+  const drops = 900, jet = new Float32Array(drops * 3), seeds = Array.from({ length: drops }, () => [Math.random(), Math.random() - 0.5, Math.random() - 0.5]);
+  const jg = new THREE.BufferGeometry(); jg.setAttribute('position', new THREE.BufferAttribute(jet, 3));
+  const spray = new THREE.Points(jg, new THREE.PointsMaterial({ color: 0xbfeaf2, size: 0.12, transparent: true, opacity: 0.85 })); spray.frustumCulled = false; below.add(spray);
+
+  /* distress rockets */
+  const flares = Array.from({ length: 3 }, (_, n) => {
+    const a = new Float32Array(120 * 3), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ color: n === 1 ? 0xff8a6a : 0xfff0c0, size: 1.1, fog: false })); p.frustumCulled = false; p.visible = false; scene.add(p);
+    const dirs = Array.from({ length: 120 }, () => new THREE.Vector3().randomDirection().multiplyScalar(6 + Math.random() * 7));
+    return { p, dirs, at: new THREE.Vector3(-20 + n * 22, 42 + (n % 2) * 8, -8), t: 0.4 + n * 1.5 };
+  });
+
+  const boats = [];
+  for (let i = 0; i < 4; i++) { const b = add(new THREE.CapsuleGeometry(0.9, 3, 4, 12).rotateZ(Math.PI / 2).scale(1, 0.55, 1), white, -30 + i * 17, 0.3, 16 + (i % 2) * 7); b.visible = false; boats.push(b); }
+
+  const look = new THREE.Vector3(), once = new Set();
+  const cue = (key, fn) => { if (!once.has(key)) { once.add(key); fn(); } };
+  const aim = (cam, x, y, z, tx, ty, tz) => { cam.position.set(x, y, z); cam.lookAt(look.set(tx, ty, tz)); };
+  const ease = (k) => k * k * (3 - 2 * k);
+
+  // each shot: seconds, its line, the caption, and what moves
+  const shots = [
+    { len: 8.5, line: 'film_1', text: 'April 1912. RMS Titanic is on her first voyage, from Southampton to New York.', run(u, k, cam) {
+      ship.position.set(-30 + u * 3, 0, 0); hull.rotation.set(0, 0, 0); berg.visible = false;
+      aim(cam, 62 - k * 30, 9 + k * 6, 55 + k * 8, ship.position.x + 4, 8, 0);
+    } },
+    { len: 6, line: 'film_2', text: 'Lookout: “Iceberg! Right ahead!”', run(u, k, cam) {
+      ship.position.set(-6 + u * 2.6, 0, 0); berg.visible = true; berg.position.set(100 - u * 2, 1, 5);
+      aim(cam, ship.position.x + 25.5, 22.4 + Math.sin(u * 9) * 0.04, 3.4 - k * 1.2, ship.position.x + 42, 18.5 - k * 5, 0.4);
+      if (u > 0.3) { bell.rotation.x = Math.sin(u * 14) * Math.max(0, 1 - (u - 0.3) / 1.8) * 0.6; for (const n of [0, 1, 2]) cue('bell' + n + Math.floor(n * 0), () => setTimeout(() => tone(880, 0.6, 'triangle', 0.3, 860), n * 420)); }
+      animate(lookout, 0.016, false); lookout.limbs[0].joint.rotation.x = 1.7; lookout.limbs[0].knee.rotation.x = 0.1;
+    } },
+    { len: 6, line: 'film_3', text: 'Officer: “Hard a-starboard! Full speed astern!”', run(u, k, cam) {
+      ship.position.set(12 + u * 2.4, 0, -u * 0.5); hull.rotation.y = ease(k) * 0.07; berg.position.set(82, 1, 7);
+      aim(cam, ship.position.x + 18, 31 - k * 4, -30 + k * 4, ship.position.x + 56, 3, 6);
+    } },
+    { len: 7.5, line: 'film_4', text: '14 April, 11:40 at night. The ice tears along her side.', run(u, k, cam) {
+      ship.position.set(16 + u * 3.4, 0, 0); hull.rotation.set(Math.sin(u * 3) * 0.02 * (u > 1.6 ? 1 : 0), 0.02, 0); berg.position.set(72, 1, 17.6);
+      const hit = u - 1.6, shake = hit > 0 && hit < 3.5 ? (1 - hit / 3.5) * 0.7 : 0;
+      aim(cam, 30 + k * 8 + (Math.random() - 0.5) * shake, 27 - k * 4 + (Math.random() - 0.5) * shake, 46 - k * 4, 62, 3, 7);
+      if (hit > 0) {
+        cue('crash', () => {
+          tone(70, 3.5, 'sawtooth', 0.55, 24); tone(900, 2.4, 'sawtooth', 0.06, 160); setTimeout(() => tone(46, 2.5, 'square', 0.2, 20), 500);
+          for (const c of chips) { c.position.set(60 + Math.random() * 6, 4 + Math.random() * 8, 7 + Math.random() * 3); c.userData.v.set(-2 - Math.random() * 7, Math.random() * 5, (Math.random() - 0.3) * 4); }
+        });
+      }
+    } },
+    { len: 6, line: 'film_5', text: 'Below the waterline, the sea comes pouring in.', run(u, k, cam) {
+      aim(cam, 0.9 - k * 0.8, 300 + 2.1 - k * 0.25, 4.4 - k * 2, -0.5, 300 + 1.1, -9);
+      flood.position.y = 0.05 + k * 1.15 + Math.sin(u * 5) * 0.025;
+      for (let i = 0; i < drops; i++) {
+        const [q, a, b] = seeds[i], age = (q + u * 1.4) % 1;
+        jet.set([-2.85 + age * 4.6 + a * age, 2.1 + a * 0.5 - age * age * 2.4 + b * age, -4.5 + b * 1.6 * age], i * 3);
+      }
+      jg.attributes.position.needsUpdate = true;
+      lamps.forEach((l, i) => (l.intensity = Math.sin(u * 23 + i * 2) > 0.75 ? 2 : 9));
+      cue('pour', () => tone(120, 5, 'sawtooth', 0.12, 60));
+    } },
+    { len: 9, line: 'film_6', text: 'You are down on E Deck. Get out, and take as many with you as you can.', run(u, k, cam) {
+      ship.position.set(0, -ease(k) * 1.6, 0); hull.rotation.set(0.02, 0, -0.035 - ease(k) * 0.085); berg.visible = false;
+      boats.forEach((b, i) => { b.visible = true; b.position.z = 15 + (i % 2) * 6 + u * 0.7; });
+      aim(cam, 66 - k * 20, 14 + k * 9, 70 - k * 6, -2, 13, 0);
+      for (const f of flares) {
+        const age = u - f.t; f.p.visible = age > 0 && age < 2.8;
+        if (!f.p.visible) continue;
+        cue('flare' + f.t, () => tone(300, 0.5, 'square', 0.1, 1400));
+        const a = f.p.geometry.attributes.position.array;
+        f.dirs.forEach((d, i) => { const r = 1 - Math.exp(-age * 2.2); a.set([f.at.x + d.x * r, f.at.y + d.y * r - age * age * 1.2, f.at.z + d.z * r], i * 3); });
+        f.p.geometry.attributes.position.needsUpdate = true;
+      }
+    } },
+  ];
+
+  let n = 0, u = 0, src = null;
+  const home = water.parent;
+  scene.add(water);
+  return {
+    scene,
+    // returns false once the last shot has finished
+    step(dt, cam, show) {
+      const shot = shots[n];
+      if (!shot) return false;
+      u += dt;
+      if (!once.has(shot.line)) { src = play(shot.line); if (src) once.add(shot.line); }
+      water.position.y = 0;
+      shot.run(u, Math.min(1, u / shot.len), cam);
+      for (const m of smoke) {
+        const age = (m.userData.age + performance.now() / 6000) % 1, x = [16, 3, -10, -23][m.userData.n];
+        m.position.set(x - 1 - age * 34, 20 + age * 7, Math.sin(age * 9 + m.userData.n) * 1.5); m.scale.setScalar(0.5 + age * 3); m.visible = n !== 1 && n !== 4 && age < 0.85;
+      }
+      for (const c of chips) if (c.position.y > -20) { c.userData.v.y -= 9 * dt; c.position.addScaledVector(c.userData.v, dt); c.rotation.x += dt * 4; }
+      show(shot.text, Math.max(0, 1 - u / 0.6, 1 - (shot.len - u) / 0.6));
+      if (u >= shot.len) { n++; u = 0; }
+      return true;
+    },
+    end() {
+      try { src?.stop(); } catch {}
+      home.add(water);
+      scene.traverse((o) => { if (o !== water) o.geometry?.dispose(); });
+    },
+  };
+}

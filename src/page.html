@@ -36,6 +36,29 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
 #arrow{font-size:30px;line-height:1}
 @media (max-width:700px){#guide{top:30%}}
 #dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:2px;background:#fff8}
+#paused{position:fixed;inset:0;display:grid;grid-template-columns:minmax(220px,30%) 1fr;grid-template-rows:1fr auto;column-gap:4vw;padding:6vh max(20px,6vw) 3vh;background:radial-gradient(ellipse at 75% 30%,rgba(22,58,74,.92),rgba(3,9,15,.97) 70%);box-sizing:border-box}
+#paused[hidden],#film[hidden]{display:none}
+#paused::after{content:"1912";position:absolute;right:2vw;bottom:-3vw;font:700 17vw/1 "Cinzel",Georgia,serif;color:rgba(224,179,92,.07);pointer-events:none}
+#pauseList{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:.4vh;min-height:0;overflow:auto}
+#pauseList button{background:none;border:0;padding:.3vh 0;color:var(--dim);font:700 clamp(18px,3.6vh,34px)/1.25 "Cinzel",Georgia,serif;text-align:left;text-shadow:0 2px 0 #000;transition:transform .12s,color .12s}
+#pauseList button:hover{color:var(--ink)}
+#pauseList button.on{color:var(--brass);transform:translateX(14px) scale(1.12);transform-origin:left}
+#paused section{min-width:0;min-height:0;overflow:auto;border-top:3px double var(--brass);border-bottom:3px double var(--brass);padding:18px 4px;position:relative;z-index:1}
+#paused h2{margin-bottom:14px}#paused h3{font:700 20px "Cinzel",Georgia,serif;margin:0 0 6px}
+#paused canvas{display:block;width:100%;max-height:56vh;object-fit:contain;background:#081820;border:1px solid #31505c}
+#paused dl{display:grid;grid-template-columns:auto 1fr;gap:8px 28px;margin:0 0 16px}#paused dt{color:var(--dim)}#paused dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+#paused ol{padding-left:20px}#paused li{margin:6px 0;color:var(--dim)}#paused li.now{color:var(--brass);font-weight:600}#paused li.done{text-decoration:line-through}
+.note{color:var(--dim);font-size:13px;margin-top:8px}
+.meter{display:grid;grid-template-columns:90px 1fr;align-items:center;margin:6px 0;max-width:420px}.meter span{height:9px;background:rgba(0,0,0,.6)}.meter i{display:block;height:100%;background:var(--brass)}
+.setting{display:grid;grid-template-columns:1fr auto 90px auto;gap:10px;align-items:center;max-width:460px;padding:5px 8px;border-left:3px solid transparent}
+.setting.on{border-color:var(--brass);background:rgba(224,179,92,.1)}.setting b{text-align:center}.setting button{padding:2px 14px}
+#pauseHint{grid-column:1/-1;color:var(--dim);font-size:13px;padding-top:10px}
+@media (max-width:700px){#paused{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}#pauseList{flex-direction:row;flex-wrap:wrap;gap:10px}#pauseList button{font-size:16px}#pauseList button.on{transform:none}}
+#film{position:fixed;inset:0}
+#filmFade{position:absolute;inset:0;background:#000}
+.bar-top,.bar-bottom{position:absolute;left:0;right:0;height:11vh;background:#000}.bar-top{top:0}.bar-bottom{bottom:0;display:grid;place-items:center;padding:0 16px}
+#filmText{font-size:clamp(14px,2.4vh,21px);text-align:center;max-width:70ch}
+#skip{position:absolute;right:16px;top:calc(11vh + 12px);opacity:.8}
 </style>
 <!--fonts-->
 <canvas id="view"></canvas>
@@ -58,5 +81,10 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
   </div>
   <p class="keys" id="menuNote">F11 full screen</p>
 </div>
-<div class="screen" id="paused" hidden><h2>Paused</h2><div class="row"><button id="resume">Keep going</button><button id="restart" class="plain">Start over</button></div></div>
+<div id="paused" hidden>
+  <nav id="pauseList" aria-label="Pause menu"></nav>
+  <section><h2 id="pauseTitle">Paused</h2><div id="pauseBody"></div></section>
+  <p id="pauseHint"></p>
+</div>
+<div id="film" hidden><div id="filmFade"></div><div class="bar-top"></div><div class="bar-bottom"><p id="filmText" aria-live="polite"></p></div><button id="skip" class="plain">Skip · Space</button></div>
 <div class="screen" id="over" hidden><h2 id="overTitle"></h2><p id="overText"></p><div class="row"><button id="retry">Retry this deck</button><button id="again" class="plain">Play from the start</button></div></div>
