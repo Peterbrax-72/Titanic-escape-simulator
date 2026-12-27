@@ -94,7 +94,11 @@ function person(style) {
   if (style === 'man' || style === 'oldman') { ball(0.16, legs, 0, 0.945, 0, torso, 1.05, 0.42, 1.1); part(box(0.17, 0.018, 0.09, 0, 0, 0), legs, 0, 0.93, -0.17, torso); }
   if (style !== 'you' && style !== 'crew' && dressed++ % 2 === 0) {
     // cork lifejacket, the kind issued aboard
-    for (const x of [-0.11, 0.11]) for (const z of [-0.18, 0.18]) for (const y of [0.26, 0.42]) part(box(0.17, 0.14, 0.06, 0, 0, 0), cork, x, y, z, torso);
+    for (const z of [-0.185, 0.185]) {
+      for (const x of [-0.125, 0, 0.125]) for (const y of [0.24, 0.39]) part(new THREE.CapsuleGeometry(0.042, 0.055, 3, 8).scale(1.2, 1, 0.65), cork, x, y, z, torso);
+      part(box(0.4, 0.03, 0.03, 0, 0, 0), MAT.dark, 0, 0.315, z, torso);
+    }
+    for (const x of [-0.14, 0.14]) part(box(0.05, 0.035, 0.37, 0, 0, 0), cork, x, 0.6, 0, torso);
   } else {
     for (let i = 0; i < 4; i++) ball(0.016, MAT.brass, 0, 0.16 + i * 0.11, -0.168 - i * 0.004, torso);
   }
@@ -193,48 +197,136 @@ function makeQuad() {
   return { g, body, wheels, steer };
 }
 
-function spokedWheel(g, x, z, r, steers, wheels, steer, tyre) {
-  const pivot = new THREE.Group(), w = new THREE.Group(); pivot.position.set(x, r, z); pivot.add(w); g.add(pivot); wheels.push(w); if (steers) steer.push(pivot);
-  part(new THREE.TorusGeometry(r - 0.08, 0.09, 10, 24).rotateY(Math.PI / 2), tyre, 0, 0, 0, w);
-  for (let i = 0; i < 6; i++) part(box(0.05, r * 1.7, 0.05, 0, 0, 0), MAT.brass, 0, 0, 0, w).rotation.x = i * Math.PI / 6;
-  part(new THREE.CylinderGeometry(0.09, 0.09, 0.26, 10).rotateZ(Math.PI / 2), MAT.brass, 0, 0, 0, w);
+const gloss = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.12 });
+const chrome = std({ color: 0xd9dde0, metalness: 1, roughness: 0.18 }), rubber = std({ color: 0x111113, roughness: 0.9, metalness: 0 });
+const glass = std({ color: 0xbfe0ee, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.2, depthWrite: false });
+const bevel = (depth, r = 0.025) => ({ depth: depth - r * 2, bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelSegments: 3, curveSegments: 20 });
+// a flat outline drawn side-on (along the length, then up) and given thickness across the vehicle
+function panel(draw, thick, mat, x, to) {
+  const sh = new THREE.Shape(); draw(sh);
+  return part(new THREE.ExtrudeGeometry(sh, bevel(thick)).translate(0, 0, -thick / 2 + 0.025).rotateY(-Math.PI / 2), mat, x, 0, 0, to);
 }
-const wheelAt = (body, z, y) => { const m = part(new THREE.TorusGeometry(0.24, 0.03, 8, 20), MAT.dark, 0, y, z, body); m.rotation.x = -0.7; };
+// a mudguard: a curved strip hugging its wheel
+function fender(z, y, r, width, mat, x, to) {
+  panel((sh) => { sh.absarc(z, y, r + 0.07, 0.12, Math.PI - 0.12, false); sh.absarc(z, y, r, Math.PI - 0.12, 0.12, true); }, width, mat, x, to);
+}
+// rounded bonnet with a brass radiator, slats and filler cap at its nose
+function bonnet(front, back, w, low, high, paint, to) {
+  const curve = (sh, half, top) => { sh.moveTo(-half, low); sh.lineTo(-half, top - 0.22); sh.quadraticCurveTo(-half, top, 0, top); sh.quadraticCurveTo(half, top, half, top - 0.22); sh.lineTo(half, low); sh.closePath(); };
+  const hood = new THREE.Shape(); curve(hood, w / 2, high);
+  part(new THREE.ExtrudeGeometry(hood, bevel(back - front)), paint, 0, 0, front + 0.025, to);
+  const rim = new THREE.Shape(); curve(rim, w / 2 + 0.035, high + 0.04);
+  part(new THREE.ExtrudeGeometry(rim, bevel(0.09)), MAT.brass, 0, 0, front - 0.06, to);
+  const core = new THREE.Shape(); curve(core, w / 2 - 0.07, high - 0.07);
+  part(new THREE.ShapeGeometry(core).rotateY(Math.PI), MAT.dark, 0, 0, front - 0.066, to);
+  for (let i = -4; i <= 4; i++) part(box(0.014, high - low - 0.2, 0.012, 0, 0, 0), chrome, i * (w - 0.2) / 9, (low + high) / 2 - 0.04, front - 0.072, to);
+  part(new THREE.SphereGeometry(0.05, 12, 10), chrome, 0, high + 0.08, front - 0.02, to);
+  for (let i = 0; i < 5; i++) for (const x of [-w / 2 - 0.004, w / 2 + 0.004]) part(box(0.008, 0.2, 0.035, 0, 0, 0), MAT.dark, x, low + 0.22, front + 0.2 + i * 0.09, to);
+}
+function headlamp(x, y, z, r, to) {
+  part(new THREE.CylinderGeometry(r, r * 0.6, r * 1.6, 18).rotateX(-Math.PI / 2), chrome, x, y, z, to);
+  part(new THREE.SphereGeometry(r * 0.86, 18, 10).scale(1, 1, 0.35), MAT.lamp, x, y, z - r * 0.8, to);
+  part(new THREE.TorusGeometry(r, r * 0.12, 8, 20), chrome, x, y, z - r * 0.8, to);
+  part(box(0.03, 0.22, 0.03, 0, 0, 0), MAT.dark, x, y - r - 0.08, z, to);
+}
+// a rubber tyre on a painted rim with slim spokes and a polished hub cap
+function spokedWheel(g, x, z, r, steers, wheels, steer, paint) {
+  const pivot = new THREE.Group(), w = new THREE.Group(), side = Math.sign(x); pivot.position.set(x, r, z); pivot.add(w); g.add(pivot); wheels.push(w); if (steers) steer.push(pivot);
+  part(new THREE.TorusGeometry(r - 0.09, 0.09, 14, 36).rotateY(Math.PI / 2), rubber, 0, 0, 0, w);
+  part(new THREE.TorusGeometry(r - 0.17, 0.028, 8, 36).rotateY(Math.PI / 2), paint, side * 0.02, 0, 0, w);
+  for (let i = 0; i < 6; i++) part(new THREE.CylinderGeometry(0.018, 0.018, (r - 0.17) * 2, 8).rotateX(i * Math.PI / 6), paint, side * 0.02, 0, 0, w);
+  part(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 20).rotateZ(Math.PI / 2), paint, side * 0.02, 0, 0, w);
+  part(new THREE.SphereGeometry(0.075, 16, 10).scale(0.6, 1, 1), chrome, side * 0.12, 0, 0, w);
+  weld(w);
+}
+function steeringWheel(y, z, to) {
+  const m = part(new THREE.TorusGeometry(0.22, 0.026, 10, 28), MAT.dark, 0, y, z, to); m.rotation.x = -0.75;
+  for (let i = 0; i < 3; i++) { const sp = part(box(0.4, 0.02, 0.02, 0, 0, 0), chrome, 0, y, z, to); sp.rotation.set(-0.75, 0, i * Math.PI / 3, 'XYZ'); }
+  part(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 8), MAT.dark, 0, y - 0.17, z - 0.16, to).rotation.x = 0.75;
+}
 function makeCar() {
   const g = new THREE.Group(), body = new THREE.Group(), wheels = [], steer = [];
-  const paint = std({ color: 0x1e4a34, roughness: 0.25, metalness: 0.45 }), tyre = std({ color: 0x17171a, roughness: 0.95 }), leather = std({ color: 0x5a2b1c, roughness: 0.7 });
+  const paint = gloss(0x0f4a32), black = gloss(0x0c0c0e), leather = std({ color: 0x5a2416, roughness: 0.48 });
   g.add(body);
-  part(box(1.5, 0.18, 2.9, 0, 0, 0), MAT.dark, 0, 0.5, 0, body);
-  part(box(0.9, 0.5, 0.9, 0, 0, 0), paint, 0, 0.84, -1.1, body);
-  part(box(0.8, 0.62, 0.08, 0, 0, 0), MAT.brass, 0, 0.88, -1.58, body);
-  for (const x of [-0.72, 0.72]) part(box(0.08, 0.45, 1.8, 0, 0, 0), paint, x, 0.8, 0.45, body);
-  part(box(1.5, 0.55, 0.1, 0, 0, 0), paint, 0, 0.85, 1.38, body);
-  for (const z of [0.2, 1.15]) part(box(1.3, 0.16, 0.45, 0, 0, 0), leather, 0, 0.66, z, body);
-  for (const x of [-0.7, 0.7]) part(box(0.05, 0.85, 0.05, 0, 0, 0), MAT.brass, x, 1.4, -0.65, body);
-  part(box(1.45, 0.05, 0.05, 0, 0, 0), MAT.brass, 0, 1.82, -0.65, body);
-  for (const x of [-0.42, 0.42]) part(new THREE.SphereGeometry(0.11, 12, 10), MAT.lamp, x, 1.0, -1.66, body);
-  for (const x of [-0.25, 0.25]) part(box(0.14, 0.08, 0.05, 0, 0, 0), MAT.red, x, 0.8, 1.45, body);
-  wheelAt(body, -0.45, 1.28);
-  for (const x of [-0.82, 0.82]) for (const z of [-1.1, 1.05]) { spokedWheel(g, x, z, 0.42, z < 0, wheels, steer, tyre); part(box(0.3, 0.06, 0.95, 0, 0, 0), paint, x, 0.9, z, body); }
-  shade(g);
+  part(box(1.36, 0.12, 2.8, 0, 0, 0), black, 0, 0.5, 0, body);
+  // flowing coachwork: a low door line that sweeps up and over the rear seat
+  for (const x of [-0.71, 0.71]) {
+    panel((sh) => { sh.moveTo(-0.66, 0.54); sh.lineTo(1.3, 0.54); sh.quadraticCurveTo(1.52, 0.58, 1.5, 0.88); sh.quadraticCurveTo(1.48, 1.2, 1.12, 1.16); sh.bezierCurveTo(0.85, 1.12, 0.8, 0.9, 0.5, 0.9); sh.lineTo(-0.32, 0.9); sh.quadraticCurveTo(-0.6, 0.92, -0.66, 1.14); sh.closePath(); }, 0.09, paint, x, body);
+    part(box(0.012, 0.022, 1.7, 0, 0, 0), MAT.brass, x + Math.sign(x) * 0.048, 0.76, 0.42, body);
+    part(box(0.03, 0.03, 0.13, 0, 0, 0), chrome, x + Math.sign(x) * 0.055, 0.82, 0.2, body);
+  }
+  part(box(1.34, 0.56, 0.09, 0, 0, 0), paint, 0, 0.84, 1.45, body);
+  part(box(1.36, 0.5, 0.07, 0, 0, 0), black, 0, 0.83, -0.66, body);
+  for (const [z, high] of [[0.28, 1.0], [1.26, 1.2]]) {
+    part(box(1.28, 0.14, 0.42, 0, 0, 0), leather, 0, 0.66, z - 0.04, body);
+    for (let i = -3; i <= 3; i++) part(new THREE.CapsuleGeometry(0.085, high - 0.86, 4, 10).scale(1, 1, 0.6), leather, i * 0.175, (high + 0.66) / 2, z + 0.16, body);
+  }
+  bonnet(-1.52, -0.68, 0.86, 0.56, 1.2, paint, body);
+  // windscreen in a brass frame
+  part(box(1.34, 0.46, 0.012, 0, 0, 0), glass, 0, 1.48, -0.66, body);
+  for (const x of [-0.7, 0.7]) part(new THREE.CylinderGeometry(0.022, 0.022, 0.66, 10), MAT.brass, x, 1.4, -0.66, body);
+  for (const y of [1.25, 1.72]) part(new THREE.CylinderGeometry(0.018, 0.018, 1.4, 10).rotateZ(Math.PI / 2), MAT.brass, 0, y, -0.66, body);
+  for (const x of [-0.55, 0.55]) headlamp(x, 0.98, -1.5, 0.12, body);
+  for (const x of [-0.62, 0.62]) { part(box(0.1, 0.16, 0.08, 0, 0, 0), MAT.brass, x, 1.14, -0.72, body); part(box(0.07, 0.11, 0.09, 0, 0, 0), MAT.lamp, x, 1.14, -0.73, body); }
+  for (const x of [-0.45, 0.45]) part(new THREE.SphereGeometry(0.05, 10, 8), MAT.red, x, 0.8, 1.52, body);
+  // folded canvas hood behind the back seat
+  part(new THREE.CapsuleGeometry(0.11, 1.15, 6, 14).rotateZ(Math.PI / 2), black, 0, 1.2, 1.55, body);
+  // sweeping mudguards joined by running boards, and a spare wheel
+  for (const x of [-0.84, 0.84]) {
+    for (const z of [-1.1, 1.05]) fender(z, 0.42, 0.47, 0.27, black, x, body);
+    part(box(0.27, 0.05, 1.12, 0, 0, 0), black, x, 0.43, -0.03, body);
+    part(box(0.2, 0.012, 0.9, 0, 0, 0), chrome, x, 0.462, -0.03, body);
+  }
+  part(new THREE.TorusGeometry(0.3, 0.085, 12, 30), rubber, 0, 0.84, 1.64, body);
+  part(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 18).rotateX(Math.PI / 2), chrome, 0, 0.84, 1.64, body);
+  steeringWheel(1.04, -0.42, body);
+  for (const x of [-0.82, 0.82]) for (const z of [-1.1, 1.05]) spokedWheel(g, x, z, 0.42, z < 0, wheels, steer, paint);
+  weld(body); shade(g);
   return { g, body, wheels, steer };
 }
 function makeBus() {
   const g = new THREE.Group(), body = new THREE.Group(), wheels = [], steer = [];
-  const red = std({ color: 0x9c2a22, roughness: 0.3, metalness: 0.4 }), cream = std({ color: 0xe8dcc0, roughness: 0.5 }), tyre = std({ color: 0x17171a, roughness: 0.95 }), leather = std({ color: 0x4a2a1c, roughness: 0.7 });
+  const paint = gloss(0x8d1c17), cream = gloss(0xe9dbb4), black = gloss(0x0c0c0e), leather = std({ color: 0x4a2416, roughness: 0.48 });
   g.add(body);
-  part(box(2.2, 0.2, 6.2, 0, 0, 0), MAT.dark, 0, 0.62, 0, body);
-  for (const x of [-1.08, 1.08]) { part(box(0.08, 0.55, 5.2, 0, 0, 0), red, x, 0.98, 0.5, body); part(box(0.1, 0.1, 5.2, 0, 0, 0), cream, x, 1.3, 0.5, body); }
-  part(box(2.2, 0.55, 0.1, 0, 0, 0), red, 0, 0.98, 3.08, body);
-  part(box(2.2, 0.75, 0.12, 0, 0, 0), red, 0, 1.08, -2.95, body);
-  part(box(1.2, 0.5, 0.35, 0, 0, 0), red, 0, 0.9, -3.15, body);
-  for (let i = 0; i < 4; i++) for (const x of [-0.55, 0.55]) { const z = -0.8 + i * 1.05; part(box(0.75, 0.14, 0.45, 0, 0, 0), leather, x, 0.86, z, body); part(box(0.75, 0.55, 0.1, 0, 0, 0), leather, x, 1.15, z + 0.27, body); }
-  for (const x of [-1.05, 1.05]) part(box(0.07, 1.0, 0.07, 0, 0, 0), MAT.brass, x, 1.95, -2.93, body);
-  part(box(2.17, 0.07, 0.07, 0, 0, 0), MAT.brass, 0, 2.45, -2.93, body);
-  for (const x of [-0.7, 0.7]) { part(new THREE.SphereGeometry(0.13, 12, 10), MAT.lamp, x, 0.95, -3.34, body); part(box(0.2, 0.1, 0.05, 0, 0, 0), MAT.red, x, 0.85, 3.16, body); }
-  wheelAt(body, -2.6, 1.6);
-  for (const x of [-1.2, 1.2]) for (const z of [-2.1, 1.3, 2.35]) spokedWheel(g, x, z, 0.5, z < -2, wheels, steer, tyre);
-  shade(g);
+  part(box(1.9, 0.16, 6, 0, 0, 0), black, 0, 0.62, 0.1, body);
+  // side panels with arches cut over the rear wheels and a rounded tail
+  for (const x of [-1.08, 1.08]) {
+    panel((sh) => {
+      sh.moveTo(-1.95, 0.6); sh.lineTo(0.7, 0.6); sh.absarc(1.3, 0.55, 0.6, Math.PI, 0.45, true); sh.absarc(2.35, 0.55, 0.6, Math.PI - 0.45, 0, true); sh.lineTo(3.0, 0.6);
+      sh.quadraticCurveTo(3.18, 0.9, 3.06, 1.4); sh.lineTo(-1.55, 1.4); sh.quadraticCurveTo(-1.9, 1.38, -1.95, 1.0); sh.closePath();
+    }, 0.1, paint, x, body);
+    const out = x + Math.sign(x) * 0.055;
+    part(box(0.02, 0.13, 4.6, 0, 0, 0), cream, out, 1.3, 0.7, body);
+    for (const y of [1.2, 1.4]) part(box(0.022, 0.018, 4.6, 0, 0, 0), MAT.brass, out, y, 0.7, body);
+    for (let i = 0; i < 6; i++) part(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8), chrome, x, 1.62, -1.4 + i * 0.88, body);
+    part(new THREE.CylinderGeometry(0.028, 0.028, 4.5, 10).rotateX(Math.PI / 2), MAT.brass, x, 1.8, 0.8, body);
+    for (const z of [1.3, 2.35]) fender(z, 0.5, 0.54, 0.34, black, x + Math.sign(x) * 0.1, body);
+    fender(-2.1, 0.5, 0.56, 0.36, black, x + Math.sign(x) * 0.08, body);
+    part(box(0.34, 0.06, 2.3, 0, 0, 0), black, x + Math.sign(x) * 0.08, 0.48, -0.38, body);
+    part(box(0.26, 0.012, 2.1, 0, 0, 0), chrome, x + Math.sign(x) * 0.08, 0.517, -0.38, body);
+  }
+  part(box(2.1, 0.78, 0.1, 0, 0, 0), paint, 0, 1.0, 3.05, body);
+  part(box(2.1, 0.12, 0.02, 0, 0, 0), cream, 0, 1.3, 3.11, body);
+  part(box(2.1, 0.78, 0.1, 0, 0, 0), paint, 0, 1.03, -2.9, body);
+  bonnet(-3.34, -2.93, 1.15, 0.66, 1.36, paint, body);
+  for (let i = 0; i < 4; i++) for (const x of [-0.55, 0.55]) {
+    const z = -0.8 + i * 1.05;
+    part(box(0.78, 0.14, 0.44, 0, 0, 0), leather, x, 0.86, z, body);
+    for (let k = -1.5; k <= 1.5; k++) part(new THREE.CapsuleGeometry(0.095, 0.34, 4, 10).scale(1, 1, 0.55), leather, x + k * 0.19, 1.15, z + 0.27, body);
+  }
+  part(box(1.0, 0.14, 0.44, 0, 0, 0), leather, 0, 0.98, -2.08, body);
+  part(box(1.0, 0.56, 0.12, 0, 0, 0), leather, 0, 1.3, -1.84, body);
+  // split windscreen
+  part(box(2.02, 0.7, 0.012, 0, 0, 0), glass, 0, 1.9, -2.9, body);
+  for (const x of [-1.05, 0, 1.05]) part(new THREE.CylinderGeometry(0.032, 0.032, 0.9, 10), MAT.brass, x, 1.86, -2.9, body);
+  for (const y of [1.52, 2.28]) part(new THREE.CylinderGeometry(0.028, 0.028, 2.1, 10).rotateZ(Math.PI / 2), MAT.brass, 0, y, -2.9, body);
+  for (const x of [-0.82, 0.82]) headlamp(x, 1.12, -3.12, 0.15, body);
+  part(new THREE.CapsuleGeometry(0.06, 2.3, 4, 12).rotateZ(Math.PI / 2), chrome, 0, 0.62, -3.42, body);
+  for (const x of [-0.85, 0.85]) part(new THREE.SphereGeometry(0.07, 10, 8), MAT.red, x, 0.85, 3.13, body);
+  part(new THREE.CapsuleGeometry(0.16, 1.8, 6, 14).rotateZ(Math.PI / 2), black, 0, 1.52, 3.08, body);
+  steeringWheel(1.34, -2.66, body);
+  for (const x of [-1.18, 1.18]) for (const z of [-2.1, 1.3, 2.35]) spokedWheel(g, x, z, 0.5, z < -2, wheels, steer, cream);
+  weld(body); shade(g);
   return { g, body, wheels, steer };
 }
 const sitter = (y, z) => ({ at: [y, z], grip: [0.2, y + 1.08, z - 0.55], peg: [0.2, y + 0.3, z - 0.55], lean: 0.12 });
@@ -432,7 +524,7 @@ function clearLine(ax, az, bx, bz) {
 }
 // breadth-first route on a half-metre grid; companions can open cabin doors, so those do not count
 function route(ax, az, bx, bz, R = 0.25) {
-  const S = 0.6, shut = doors.filter((d) => d.type === 'wood' && !d.open), seen = new Map(), start = [Math.round(ax / S), Math.round(az / S)];
+  const S = 0.6, shut = R < 0.5 ? doors.filter((d) => d.type === 'wood' && !d.open) : [], seen = new Map(), start = [Math.round(ax / S), Math.round(az / S)];
   shut.forEach((d) => (d.s.off = true));
   const queue = [start]; seen.set(start.join(), null);
   let end = null;
@@ -720,7 +812,7 @@ function helperCars(dt) {
       r.fare = full ? null : free[0];
       const bay = L.muster && [L.muster[0] + helpers.indexOf(r) * 2.6, L.muster[1]];
       const to = r.fare ? [r.fare.x, r.fare.z] : r.riders.length ? bay : null;
-      if (to) r.path = route(r.x, r.z, ...to, 0.75);
+      if (to) r.path = route(r.x, r.z, ...to, 1.15);
       if (!r.path && r.fare) r.fare.rode = true;
       park(r);
     }
@@ -1520,7 +1612,9 @@ function update(dt) {
   for (const d of doors) {
     const goal = d.open ? 1 : 0; if (d.lift === goal) continue;
     d.lift = d.open ? Math.min(1, d.lift + dt * 1.8) : Math.max(0, d.lift - dt * 1.8);
-    d.leaf.rotation.y = (d.dir || 1) * (1 - (1 - d.lift) ** 3) * 1.65;
+    const eased = 1 - (1 - d.lift) ** 3;
+    if (d.type === 'wood') d.leaf.position.x = -eased * (d.w - 0.3);
+    else d.leaf.scale.x = 1 - eased * 0.91;
   }
   for (const i of items) if (!i.used && i.type !== 'lever') { i.g.rotation.y += dt * 1.4; i.g.position.y = Math.max(i.y, Math.min(G.water - 0.8, i.y + 1.4)) + Math.sin(G.t * 2) * 0.05; }
   let fanNear = 0;
