@@ -1,8 +1,10 @@
 // The opening cutscene: how the voyage turned into an escape. Built from the same parts as the game.
 import * as THREE from 'three';
-import { std, MAT, water } from './kit.js';
+import { std, MAT, water, waterU } from './kit.js';
+import { makeSky } from './sky.js';
+import { makeRain } from './island.js';
 
-export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, env }) {
+export function makeFilm({ person, animate, weld, tone, rumble, play, env }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x03070d);
   scene.fog = new THREE.FogExp2(0x050c15, 0.0042);
@@ -11,12 +13,7 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
   const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
   const moonLight = new THREE.DirectionalLight(0xa9c4ff, 1.5); moonLight.position.set(30, 50, 60);
   scene.add(new THREE.HemisphereLight(0x5d7fa8, 0x10141c, 0.9), moonLight);
-  add(new THREE.SphereGeometry(9, 32, 20), new THREE.MeshBasicMaterial({ color: 0xdfe9ff, fog: false }), -160, 120, -380);
-  const stars = new Float32Array(1800 * 3);
-  for (let i = 0; i < 1800; i++) { const a = Math.random() * 7, e = Math.asin(Math.random()) * 0.98 + 0.02; stars.set([Math.cos(a) * Math.cos(e) * 420, Math.sin(e) * 420, Math.sin(a) * Math.cos(e) * 420], i * 3); }
-  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(stars, 3));
-  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.1, fog: false })));
-
+  const storm = makeSky(); scene.add(storm.mesh);
   /* the liner: bow toward +x, waterline at y = 0 */
   const ship = new THREE.Group(), hull = new THREE.Group(); scene.add(ship); ship.add(hull);
   const black = std({ color: 0x14161b, roughness: 0.45, metalness: 0.5 }), red = std({ color: 0x6e1f1a, roughness: 0.6 }), white = std({ color: 0xa9aea9, roughness: 0.7 });
@@ -49,10 +46,27 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
   const smoke = [], smokeMat = new THREE.MeshBasicMaterial({ color: 0x222a33, transparent: true, opacity: 0.22, depthWrite: false });
   for (let i = 0; i < 48; i++) { const m = add(new THREE.SphereGeometry(1.4, 10, 8), smokeMat, 0, 0, 0, ship); m.userData = { n: i % 4, age: i / 48 }; smoke.push(m); }
 
-  /* the ice */
-  const ice = MAT.ice.clone(); ice.color.multiplyScalar(0.55); ice.emissive?.multiplyScalar(0.25); ice.flatShading = true;
-  const berg = add(bergGeo(13, 3.1), ice, 80, 1, 16);
-  const chips = Array.from({ length: 50 }, () => { const m = add(new THREE.IcosahedronGeometry(0.2 + Math.random() * 0.45, 0), MAT.ice, 0, -50, 0); m.userData.v = new THREE.Vector3(); return m; });
+  /* the other vessel: a darkened freighter driving out of the storm */
+  const berg = new THREE.Group(); scene.add(berg);
+  const hullDark = std({ color: 0x2a2320, roughness: 0.7, metalness: 0.4 }), rusty = std({ color: 0x5a3324, roughness: 0.8 });
+  add(box(34, 7, 10), hullDark, 0, 2.5, 0, berg); add(box(34.2, 1.6, 10.2), rusty, 0, -0.2, 0, berg);
+  add(new THREE.CylinderGeometry(0.1, 7, 9, 4).rotateY(Math.PI / 4).rotateZ(Math.PI / 2), hullDark, -21.5, 2.5, 0, berg).scale.set(1, 0.75, 1);
+  add(box(7, 6, 8), std({ color: 0x7c776c }), 10, 9, 0, berg); add(new THREE.CylinderGeometry(1.4, 1.5, 4, 16), rusty, 11, 13.5, 0, berg);
+  for (const x of [-10, 0]) add(box(0.3, 9, 0.3), rusty, x, 10, 0, berg);
+  const port = new THREE.MeshBasicMaterial({ color: 0xff3020 }), lamp = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
+  add(new THREE.SphereGeometry(0.4, 8, 8), port, -16, 7, 5.1, berg); add(new THREE.SphereGeometry(0.4, 8, 8), lamp, -10, 15, 0, berg);
+  for (let x = 7.5; x <= 12.5; x += 1.6) for (const z of [-4.05, 4.05]) add(box(0.8, 0.8, 0.1), lamp, x, 9.5, z, berg);
+  weld(berg);
+  const hot = new THREE.MeshBasicMaterial({ color: 0xffa24a });
+  const chips = Array.from({ length: 50 }, () => { const m = add(new THREE.IcosahedronGeometry(0.1 + Math.random() * 0.22, 0), hot, 0, -50, 0); m.userData.v = new THREE.Vector3(); return m; });
+
+  /* the storm */
+  const rain = makeRain(3500, 90); scene.add(rain);
+  const flashLight = new THREE.DirectionalLight(0xcfe0ff, 0); flashLight.position.set(-20, 60, 30); scene.add(flashLight);
+  const name = document.createElement('canvas'); name.width = 1024; name.height = 128;
+  const pen = name.getContext('2d'); pen.fillStyle = '#f2e6c4'; pen.font = '700 82px Georgia, serif'; pen.textAlign = 'center'; pen.fillText('SS MERIDIAN', 512, 92);
+  const plate = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(name), transparent: true });
+  for (const side of [1, -1]) add(new THREE.PlaneGeometry(18, 2.25), plate, 10, 4.5, 6.2 * side, hull).rotation.y = side > 0 ? 0 : Math.PI;
 
   /* a flooding passageway below decks, set well away from the sea */
   const below = new THREE.Group(); below.position.y = 300; scene.add(below);
@@ -90,17 +104,17 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
       aim(cam, 62 - k * 30, 9 + k * 6, 55 + k * 8, ship.position.x + 4, 8, 0);
     } },
     { len: 6, run(u, k, cam) {
-      ship.position.set(-6 + u * 2.6, 0, 0); berg.visible = true; berg.position.set(100 - u * 2, 1, 5);
+      ship.position.set(-6 + u * 2.6, 0, 0); berg.visible = true; berg.position.set(108 - u * 3, 0, 6);
       aim(cam, ship.position.x + 25.5, 22.4 + Math.sin(u * 9) * 0.04, 3.4 - k * 1.2, ship.position.x + 42, 18.5 - k * 5, 0.4);
       if (u > 0.3) { bell.rotation.x = Math.sin(u * 14) * Math.max(0, 1 - (u - 0.3) / 1.8) * 0.6; for (const n of [0, 1, 2]) cue('bell' + n + Math.floor(n * 0), () => setTimeout(() => tone(880, 0.6, 'triangle', 0.3, 860), n * 420)); }
       animate(lookout, 0.016, false); lookout.limbs[0].joint.rotation.x = 1.7; lookout.limbs[0].knee.rotation.x = 0.1;
     } },
     { len: 6, run(u, k, cam) {
-      ship.position.set(12 + u * 2.4, 0, -u * 0.5); hull.rotation.y = ease(k) * 0.07; berg.position.set(82, 1, 7);
+      ship.position.set(12 + u * 2.4, 0, -u * 0.5); hull.rotation.y = ease(k) * 0.07; berg.position.set(100 - u * 2.5, 0, 9);
       aim(cam, ship.position.x + 18, 31 - k * 4, -30 + k * 4, ship.position.x + 56, 3, 6);
     } },
     { len: 6.5, run(u, k, cam) {
-      ship.position.set(16 + u * 3.4, 0, 0); hull.rotation.set(Math.sin(u * 3) * 0.02 * (u > 1.6 ? 1 : 0), 0.02, 0); berg.position.set(72, 1, 17.6);
+      ship.position.set(16 + u * 3.4, 0, 0); hull.rotation.set(Math.sin(u * 3) * 0.02 * (u > 1.6 ? 1 : 0), 0.02, 0); berg.position.set(84 - u * 1.5, 0, 16 - Math.min(u, 1.6) * 3); berg.rotation.y = 0.18;
       const hit = u - 1.6, shake = hit > 0 && hit < 3.5 ? (1 - hit / 3.5) * 0.7 : 0;
       aim(cam, 30 + k * 8 + (Math.random() - 0.5) * shake, 27 - k * 4 + (Math.random() - 0.5) * shake, 46 - k * 4, 62, 3, 7);
       if (hit > 0) {
@@ -140,6 +154,7 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
   let n = 0, u = 0, src = null;
   const home = water.parent;
   scene.add(water);
+  waterU.deck.value = 1; waterU.dawn.value = waterU.shore.value = 0;
   return {
     scene,
     // returns false once the last shot has finished
@@ -147,9 +162,14 @@ export function makeFilm({ person, animate, weld, bergGeo, tone, rumble, play, e
       const shot = shots[n];
       if (!shot) return false;
       u += dt;
+      rain.userData.fall(dt, cam.position); rain.visible = n !== 4;
+      flashLight.intensity = Math.sin(performance.now() / 370) > 0.985 || Math.sin(performance.now() / 1130) > 0.995 ? 4 : 0;
       const spoken = shot.line && u >= shot.after;
       if (spoken && !once.has(shot.line)) { src = play(shot.line); if (src) once.add(shot.line); }
-      water.position.y = 0;
+      water.position.y = Math.sin(performance.now() / 700) * 0.35;
+      storm.mesh.position.copy(cam.position); storm.u.time.value = performance.now() / 1000;
+      storm.u.flash.value = waterU.flash.value = flashLight.intensity ? 1 : 0;
+      hull.position.y = Math.sin(performance.now() / 900) * 0.5;
       shot.run(u, Math.min(1, u / shot.len), cam);
       for (const m of smoke) {
         const age = (m.userData.age + performance.now() / 6000) % 1, x = [16, 3, -10, -23][m.userData.n];

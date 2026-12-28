@@ -1,5 +1,5 @@
 <title>Titanic Escape Survival</title>
-<meta name="claude:search" content="First-person 3D survival game for PC. Escape the flooding Titanic across five decks, rescue passengers, ride vehicles and lifts, then steer a lifeboat through the ice to an island.">
+<meta name="claude:search" content="First-person 3D survival adventure. Play Rowan Hale, junior crew of the sinking liner SS Meridian: rescue passengers, finish missions, row to an island, make camp, send a rescue signal and reach one of several endings.">
 <style>
 :root{--ink:#eaf2f4;--dim:#93adb6;--sea:#06121a;--brass:#e0b35c;--alarm:#e0604a;color-scheme:dark}
 html,body{height:100%;margin:0;overflow:hidden;background:var(--sea);color:var(--ink);font:15px/1.5 "Jost",system-ui,sans-serif}
@@ -38,7 +38,7 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
 #dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:2px;background:#fff8}
 #paused{position:fixed;inset:0;display:grid;grid-template-columns:minmax(220px,30%) 1fr;grid-template-rows:1fr auto;column-gap:4vw;padding:6vh max(20px,6vw) 3vh;background:radial-gradient(ellipse at 75% 30%,rgba(22,58,74,.92),rgba(3,9,15,.97) 70%);box-sizing:border-box}
 #paused[hidden],#film[hidden]{display:none}
-#paused::after{content:"1912";position:absolute;right:2vw;bottom:-3vw;font:700 17vw/1 "Cinzel",Georgia,serif;color:rgba(224,179,92,.07);pointer-events:none}
+#paused::after{content:"MERIDIAN";position:absolute;right:2vw;bottom:-3vw;font:700 9vw/1 "Cinzel",Georgia,serif;color:rgba(224,179,92,.07);pointer-events:none}
 #pauseList{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:.4vh;min-height:0;overflow:auto}
 #pauseList button{background:none;border:0;padding:.3vh 0;color:var(--dim);font:700 clamp(18px,3.6vh,34px)/1.25 "Cinzel",Georgia,serif;text-align:left;text-shadow:0 2px 0 #000;transition:transform .12s,color .12s}
 #pauseList button:hover{color:var(--ink)}
@@ -65,7 +65,7 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
 #paused .setting{max-width:520px}#paused .setting:not(.tabs){grid-template-columns:1fr auto minmax(90px,auto) auto}#paused .setting.tabs{display:flex}#paused .setting.act{display:block}
 .status{color:var(--brass);margin:0 0 8px;font-weight:600}#paused dl.layout{margin-top:14px;font-size:14px;gap:3px 24px}
 #side{display:flex;flex-direction:column;justify-content:center;min-height:0;gap:3vh}
-#brand{display:none;margin:0;font-size:clamp(28px,6vh,58px);line-height:1.1}
+#brand{display:none}#brand h1{margin:0;font-size:clamp(28px,6vh,58px);line-height:1.1}#brand p{margin:8px 0 0;color:var(--dim)}
 #paused.title #brand{display:block}
 #paused.title{background:linear-gradient(90deg,rgba(3,10,16,.96),rgba(3,10,16,.7) 45%,rgba(3,10,16,.15))}
 #paused.title::after{content:none}
@@ -76,6 +76,8 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
 #climb{position:fixed;inset:0;display:grid;place-items:center;background:#000;color:var(--brass);font:700 clamp(20px,4vh,36px) "Cinzel",Georgia,serif;text-align:center;opacity:0;pointer-events:none;z-index:4}
 #climb.go{animation:climb 1.3s ease-out}
 @keyframes climb{0%,45%{opacity:1}100%{opacity:0}}
+#choice{background:rgba(3,10,16,.82)}#choice[hidden],#rescue[hidden]{display:none}#choiceList{display:flex;flex-direction:column;gap:12px;align-items:flex-start}#choiceList button{font-size:18px}#choiceList button:focus{outline:3px solid var(--ink);outline-offset:2px}
+#rescue{position:fixed;inset:0;pointer-events:none}#rescueText{font-size:clamp(15px,2.6vh,22px)}
 </style>
 <!--fonts-->
 <canvas id="view"></canvas>
@@ -91,11 +93,13 @@ button.plain,select{background:#0b1b24;color:var(--ink)}
 </div>
 <div id="fps" hidden></div>
 <div id="paused" hidden>
-  <div id="side"><h1 id="brand">Titanic Escape Survival</h1><nav id="pauseList" aria-label="Game menu"></nav></div>
+  <div id="side"><div id="brand"><h1>Titanic Escape Survival</h1><p>The last voyage of the SS Meridian</p></div><nav id="pauseList" aria-label="Game menu"></nav></div>
   <section id="panel"><h2 id="pauseTitle">Paused</h2><div id="pauseBody"></div></section>
   <p id="pauseHint"></p>
 </div>
 <p class="keys" id="menuNote">F11 full screen</p>
 <div id="climb" aria-live="polite"></div>
+<div class="screen" id="choice" hidden role="dialog" aria-labelledby="choiceTitle"><h2 id="choiceTitle"></h2><p id="choiceText"></p><div id="choiceList"></div></div>
+<div id="rescue" hidden><div class="bar-top"></div><div class="bar-bottom"><p id="rescueText" aria-live="polite"></p></div></div>
 <div id="film" hidden><div id="filmFade"></div><div class="bar-top"></div><div class="bar-bottom"><p id="filmText" aria-live="polite"></p></div><button id="skip" class="plain">Skip · Space</button></div>
 <div class="screen" id="over" hidden><h2 id="overTitle"></h2><p id="overText"></p><div class="row"><button id="retry">Retry this deck</button><button id="again" class="plain">Play from the start</button></div></div>

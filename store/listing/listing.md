@@ -3,16 +3,17 @@
 **Product type:** MSIX app. **Category:** Games > Action & adventure. **Price:** your choice.
 
 **Short description**
-Escape the sinking Titanic. Climb, drive and rescue your way to the last lifeboat.
+Escape the sinking SS Meridian, lead your survivors to an island and call for rescue.
 
 **Description**
-The ship has struck ice and the sea is coming in. Start below in third class and fight your way up to the boat deck, then steer your lifeboat through the ice to an island.
+You are Rowan Hale, a junior crew member of the SS Meridian, a luxury liner rammed during a storm. Climb out of the flooding decks, find the missing, reunite families and help people into the boats. Cross the dangerous water, make camp on a remote island and find a way to call for help. What you choose and who you save decide how it ends.
 
-Find the crew key, climb the Grand Staircase, drive a four-wheeler through the cargo hold and carry the injured to safety. Every deck floods as you play, so keep moving.
-
-- Five decks to escape, then a lifeboat voyage to an island
+- Six decks and crossings to escape, then an island to explore
+- Rescue missions: missing passengers, a family to reunite, the crew to assist
+- Gather supplies, firewood and water, set up camp and repair a signal
+- Decisions that lead to one of four endings
+- A storm-lashed opening cutscene
 - Grown-ups you rescue help you fetch the others
-- A cinematic opening that shows the night she struck the ice
 - Pause menu with map, mission brief, stats and settings
 - Gamepad support with vibration
 - Choose your deck, difficulty, graphics quality and sound levels
@@ -36,7 +37,7 @@ Find the crew key, climb the Grand Staircase, drive a four-wheeler through the c
 Survival adventure / Rescue missions / Drivable four-wheeler / Four camera views / Offline play
 
 **Keywords**
-titanic, survival, escape, ship, rescue, adventure, survival game
+titanic, survival, escape, ship, rescue, island, adventure
 
 **Minimum requirements**
 Windows 10 version 1809 or later, x64, keyboard and mouse, graphics with WebGL 2 support.

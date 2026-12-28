@@ -59,27 +59,60 @@ const MAT = {
 };
 
 /* ---------- water ---------- */
-const waterU = { time: { value: 0 }, deck: { value: 0 } };
+// deck: 1 out on open water, 0 for the flood inside. dawn: morning sea. shore: the island's edges.
+const waterU = { time: { value: 0 }, deck: { value: 0 }, dawn: { value: 0 }, flash: { value: 0 }, shore: { value: 0 } };
 const water = new THREE.Mesh(new THREE.PlaneGeometry(500, 500, 250, 250), new THREE.ShaderMaterial({
   uniforms: waterU, transparent: true, side: THREE.DoubleSide, depthWrite: false,
-  vertexShader: `uniform float time; varying vec3 w;
+  vertexShader: `uniform float time, deck, dawn; varying vec3 w; varying float crest; varying vec2 slope;
     void main(){ vec4 p = modelMatrix*vec4(position,1.);
       p.y += sin(p.x*1.7+time*1.9)*.035 + sin(p.z*2.3-time*1.4)*.03 + sin((p.x+p.z)*.6+time)*.05;
+      // the long swell grows with distance, so the sea close by stays at the height you play on
+      float big = deck*smoothstep(9.,70.,length(p.xz-cameraPosition.xz))*(1.-dawn*.75);
+      crest = 0.; slope = vec2(0.);
+      vec4 waves[4]; waves[0]=vec4(.93,.37,26.,.62); waves[1]=vec4(.55,-.83,17.,.34); waves[2]=vec4(-.2,.98,10.,.2); waves[3]=vec4(.99,-.1,6.3,.11);
+      for(int i=0;i<4;i++){ float k=6.2832/waves[i].z, a=waves[i].w*big, ph=dot(waves[i].xy,p.xz)*k + time*sqrt(9.8*k);
+        float s=sin(ph); p.y += a*(s + .25*s*s - .125); slope += waves[i].xy*a*k*cos(ph)*(1.+.5*s); crest += a*s; }
+      crest /= 1.27;
       w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }`,
-  fragmentShader: `uniform float time, deck; varying vec3 w;
+  fragmentShader: `uniform float time, deck, dawn, flash, shore; varying vec3 w; varying float crest; varying vec2 slope;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+    float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
     void main(){
-      vec2 p=w.xz;
+      vec2 p=w.xz; float dist=length(cameraPosition-w);
+      float fine=1./(1.+dist*dist*.0012);
+      vec2 r2 = vec2(noise(p*1.6+vec2(time*.7,0.)), noise(p*1.6+vec2(9.,-time*.6))) - .5;
       vec3 n=normalize(vec3(
-        cos(p.x*3.1+time*2.)*.09+cos((p.x+p.y)*5.3-time*3.)*.05+cos(p.x*.7+time)*.07, 1.,
-        cos(p.y*2.7-time*1.7)*.09+cos((p.x-p.y)*4.7+time*2.3)*.05));
-      vec3 v=normalize(cameraPosition-w); float f=pow(1.-abs(dot(n,v)),3.);
-      vec3 c=mix(vec3(.006,.06,.07), vec3(.10,.27,.32), f);
-      vec3 r=reflect(-v,n);
+        (cos(p.x*3.1+time*2.)*.07+cos((p.x+p.y)*5.3-time*3.)*.04+cos(p.x*.7+time)*.06+r2.x*.3*deck)*fine - slope.x, 1.,
+        (cos(p.y*2.7-time*1.7)*.07+cos((p.x-p.y)*4.7+time*2.3)*.04+r2.y*.3*deck)*fine - slope.y));
+      vec3 v=normalize(cameraPosition-w); float f=pow(1.-clamp(abs(dot(n,v)),0.,1.),4.);
+      vec3 r=reflect(-v,n); float up=clamp(abs(r.y),0.,1.);
+      vec3 skyNight = mix(vec3(.022,.042,.066), vec3(.006,.014,.03), up);
+      vec3 skyDay = mix(vec3(.75,.55,.4), vec3(.15,.33,.56), smoothstep(0.,.4,up));
+      vec3 refl = mix(mix(vec3(.10,.27,.32), skyNight*2.2, deck), skyDay, dawn);
+      vec3 body = mix(mix(vec3(.006,.06,.07), vec3(.004,.028,.04), deck), vec3(.012,.13,.17), dawn);
+      body += max(crest,0.)*mix(vec3(.004,.04,.045), vec3(.02,.09,.1), dawn);
+      vec3 c=mix(body, refl, clamp(f*.9+.06,0.,1.));
       c+=vec3(1.,.75,.4)*pow(max(dot(r,normalize(vec3(.3,.8,.5))),0.),90.)*(1.-deck);
-      c+=vec3(.55,.72,1.)*pow(max(dot(r,normalize(vec3(-.5,.35,-.8))),0.),140.)*deck*2.;
-      float fog=1.-exp(-pow(length(cameraPosition-w)*mix(.035,.008,deck),2.));
-      c=mix(c, vec3(.008,.018,.03), fog);
-      gl_FragColor=vec4(c, .72+.25*f);
+      c+=vec3(.55,.72,1.)*pow(max(dot(r,normalize(vec3(-.5,.35,-.8))),0.),220.)*deck*(1.-dawn)*.65;
+      c+=vec3(1.,.7,.4)*pow(max(dot(r,normalize(vec3(.55,.2,.82))),0.),120.)*dawn*2.5;
+      c+=flash*deck*f*vec3(.25,.3,.42);
+      // whitecaps on the steep tops
+      float froth = noise(p*.9+time*.4)*.6 + noise(p*3.7-time*.7)*.4;
+      float foam = smoothstep(.34,.72,crest)*smoothstep(.42,.72,froth)*deck;
+      float clear = 0.;
+      if(shore>.5){
+        vec2 q = abs(p-vec2(45.))-vec2(45.); float off = length(max(q,0.)) + min(max(q.x,q.y),0.) - 2.6;
+        clear = (1.-smoothstep(0.,14.,max(off,0.)));
+        c = mix(c, vec3(.1,.36,.33), clear*.7);
+        float surf = sin(off*2.4 - time*1.8 + noise(p*.35)*4.);
+        foam = max(foam, (1.-smoothstep(.0,3.6,off))*smoothstep(.25,.95,surf + froth - .5));
+        foam = max(foam, (1.-smoothstep(.05,.55,off + (froth-.5)*.8)));
+      }
+      c = mix(c, mix(vec3(.2,.27,.34), vec3(.92,.9,.85), dawn), clamp(foam,0.,1.)*.85);
+      float fog=1.-exp(-pow(dist*mix(.035,.006,deck),2.));
+      c=mix(c, mix(mix(vec3(.008,.018,.03), vec3(.012,.022,.036), deck), vec3(.55,.42,.34), dawn), fog);
+      gl_FragColor=vec4(c, mix(.72+.25*f, 1., max(deck*smoothstep(3.,30.,dist), foam)) - clear*.25);
       #include <colorspace_fragment>
     }`,
 }));

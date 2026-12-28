@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { person, animate, weld } from './people.js';
+import { makeSky, makeSpray } from './sky.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -8,6 +11,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { LEVELS } from './levels.js';
 import { VOICES, LINES, WHO } from './voices.js';
 import { makeFilm } from './film.js';
+import { MISSIONS, CHOICES, fresh, clone, ending } from './story.js';
+import { makeRain, buildIsland, rescueShip } from './island.js';
 import { rnd, std, MAT, water, waterU, makeFan, reseed } from './kit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,6 +39,19 @@ composer.addPass(renderPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.5, 0.88);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// cool shadows, warm highlights, a little more bite and darkened corners
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 v;
+    void main(){ vec3 c = texture2D(tDiffuse, v).rgb;
+      float l = dot(c, vec3(.299,.587,.114));
+      c *= mix(vec3(.95,1.,1.08), vec3(1.05,1.,.94), smoothstep(.15,.75,l));
+      c = mix(vec3(l), c, 1.07);
+      c = mix(c, c*c*(3.-2.*c), .22);
+      c *= 1. - .34*smoothstep(.34,.82, length(v-.5));
+      gl_FragColor = vec4(c, 1.); }`,
+}));
 const opts = { graphics: 'ultra', res: 'ultra', shadows: 'ultra', glow: true, bright: 115, fps: false, difficulty: 'hard',
   volume: 50, voices: 100, effects: 100, ambience: 100,
   mouse: 100, padOn: true, stick: 100, invert: false, rumble: true };
@@ -54,6 +72,7 @@ moon.position.set(-20, 30, -30);
 const lantern = new THREE.PointLight(0xffd9a0, 3, 12, 1.6);
 const pool = Array.from({ length: 8 }, () => { const l = new THREE.PointLight(0xffc27a, 20, 20, 1.6); scene.add(l); return l; });
 scene.add(hemi, moon, lantern, water, camera);
+const sky = makeSky(), spray = makeSpray(); scene.add(sky.mesh, spray.points);
 // one shadow-casting light that travels with the player
 const sun = new THREE.DirectionalLight(0xffe2b8, 1.1);
 sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
@@ -65,76 +84,6 @@ const shade = (root) => root.traverse((o) => { if (o.isMesh && o.material.isMesh
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const cyl = (r1, r2, h, x, y, z, n = 18) => new THREE.CylinderGeometry(r1, r2, h, n).translate(x, y, z);
 const part = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-const skin = std({ color: 0xc08a66 });
-const STYLES = { you: [0x2e3f52, 0x2a211c, 0x4a3a2a, 1], woman: [0x8c2f39, 0x5a1f28, 0x3a2418, 0.96], child: [0x3f7a5a, 0x39302a, 0x7a5a2a, 0.68], oldman: [0x5b5b60, 0x30302e, 0xd8d8d8, 0.96], crew: [0x1d2a44, 0x161c2b, 0xf0f0f0, 1.03], man: [0x7a5a34, 0x33281c, 0x2a1a10, 1] };
-const lips = std({ color: 0x8a4a40 }), cork = std({ color: 0xd8d0b8, roughness: 0.9 });
-let dressed = 0;
-// one mesh per material on each joint keeps a crowd cheap to draw
-function weld(group) {
-  const sets = new Map();
-  for (const m of group.children.filter((c) => c.isMesh)) {
-    m.updateMatrix();
-    const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
-    (sets.get(m.material) || sets.set(m.material, []).get(m.material)).push(geo);
-    group.remove(m);
-  }
-  for (const [mat, list] of sets) group.add(new THREE.Mesh(mergeGeometries(list), mat));
-}
-function person(style) {
-  const [c, t, h, size] = STYLES[style], coat = std({ color: c }), legs = std({ color: t }), hair = std({ color: h });
-  const g = new THREE.Group(), torso = new THREE.Group(), limbs = [];
-  torso.position.y = 0.82; g.add(torso);
-  const ball = (r, mat, x, y, z, to, sx = 1, sy = 1, sz = 1) => part(new THREE.SphereGeometry(r, 18, 14).scale(sx, sy, sz), mat, x, y, z, to);
-  // chest, waist, shoulders and neck
-  part(new THREE.CylinderGeometry(0.24, 0.18, 0.48, 18).scale(1, 1, 0.72), coat, 0, 0.3, 0, torso);
-  ball(0.24, coat, 0, 0.53, 0, torso, 1.12, 0.6, 0.72);
-  ball(0.19, legs, 0, 0.06, 0, torso, 1, 0.7, 0.75);
-  part(new THREE.CylinderGeometry(0.065, 0.075, 0.13, 12), skin, 0, 0.69, 0, torso);
-  // head and face
-  ball(0.145, skin, 0, 0.83, 0, torso, 0.92, 1.1, 0.98);
-  ball(0.155, hair, 0, 0.87, 0.028, torso, 0.98, 0.95, 1);
-  for (const x of [-0.048, 0.048]) { ball(0.02, MAT.white, x, 0.845, -0.132, torso, 1, 0.7, 0.5); ball(0.011, MAT.dark, x, 0.845, -0.143, torso); part(box(0.055, 0.012, 0.02, 0, 0, 0), hair, x, 0.878, -0.138, torso); }
-  ball(0.022, skin, 0, 0.805, -0.145, torso, 0.8, 1.2, 1);
-  part(box(0.055, 0.012, 0.012, 0, 0, 0), lips, 0, 0.758, -0.134, torso);
-  for (const x of [-0.135, 0.135]) ball(0.03, skin, x, 0.83, 0, torso, 0.5, 1, 0.7);
-  if (style === 'woman') { ball(0.09, hair, 0, 0.86, 0.15, torso); part(new THREE.CylinderGeometry(0.21, 0.36, 0.56, 20), coat, 0, 0.62, 0, g); }
-  if (style === 'crew') { part(new THREE.CylinderGeometry(0.155, 0.14, 0.085, 18), coat, 0, 0.985, 0, torso); part(box(0.2, 0.018, 0.1, 0, 0, 0), MAT.dark, 0, 0.945, -0.15, torso); part(box(0.06, 0.035, 0.012, 0, 0, 0), MAT.brass, 0, 0.99, -0.155, torso); }
-  if (style === 'man' || style === 'oldman') { ball(0.16, legs, 0, 0.945, 0, torso, 1.05, 0.42, 1.1); part(box(0.17, 0.018, 0.09, 0, 0, 0), legs, 0, 0.93, -0.17, torso); }
-  if (style !== 'you' && style !== 'crew' && dressed++ % 2 === 0) {
-    // cork lifejacket, the kind issued aboard
-    for (const z of [-0.185, 0.185]) {
-      for (const x of [-0.125, 0, 0.125]) for (const y of [0.24, 0.39]) part(new THREE.CapsuleGeometry(0.042, 0.055, 3, 8).scale(1.2, 1, 0.65), cork, x, y, z, torso);
-      part(box(0.4, 0.03, 0.03, 0, 0, 0), MAT.dark, 0, 0.315, z, torso);
-    }
-    for (const x of [-0.14, 0.14]) part(box(0.05, 0.035, 0.37, 0, 0, 0), cork, x, 0.6, 0, torso);
-  } else {
-    for (let i = 0; i < 4; i++) ball(0.016, MAT.brass, 0, 0.16 + i * 0.11, -0.168 - i * 0.004, torso);
-  }
-  for (const [x, y, len, mat, arm, phase] of [[-0.3, 0.56, 0.28, coat, true, 1], [0.3, 0.56, 0.28, coat, true, -1], [-0.12, 0.82, 0.37, legs, false, -1], [0.12, 0.82, 0.37, legs, false, 1]]) {
-    const joint = new THREE.Group(), knee = new THREE.Group(); joint.position.set(x, y, 0); knee.position.y = -len; (arm ? torso : g).add(joint); joint.add(knee);
-    const r = arm ? 0.072 : 0.098;
-    part(new THREE.CylinderGeometry(r, r * 0.82, len, 14), mat, 0, -len / 2, 0, joint); ball(r, mat, 0, 0, 0, joint);
-    ball(r * 0.82, mat, 0, 0, 0, knee); part(new THREE.CylinderGeometry(r * 0.8, r * 0.6, len - 0.04, 14), mat, 0, -len / 2 + 0.02, 0, knee);
-    if (arm) { ball(0.058, skin, 0, -len - 0.02, 0, knee, 0.8, 1.15, 0.6); ball(0.022, skin, -Math.sign(x) * 0.045, -len, -0.015, knee); }
-    else { part(new THREE.CapsuleGeometry(0.075, 0.13, 4, 10).rotateX(Math.PI / 2).scale(1, 0.75, 1), MAT.dark, 0, -len - 0.02, -0.055, knee); }
-    weld(knee); weld(joint);
-    limbs.push({ joint, knee, len, x, phase, leg: !arm });
-  }
-  weld(torso);
-  g.scale.setScalar(size);
-  return { g, torso, limbs, t: 0 };
-}
-function animate(p, dt, moving, sitting = false) {
-  p.t += moving ? dt * 9 : 0;
-  p.torso.rotation.set(0, 0, 0);
-  for (const l of p.limbs) {
-    l.joint.position.x = l.x;
-    let a = l.joint.rotation.x * 0.85, b = l.knee.rotation.x * 0.85;
-    if (sitting) { a = l.leg ? 1.4 : 0.5; b = l.leg ? -1.4 : 0.7; }
-    else if (moving) { a = Math.sin(p.t) * (l.leg ? 0.65 : 0.5) * l.phase; b = l.leg ? -Math.max(0, Math.cos(p.t) * l.phase) * 1.1 : 0.4; }
-    l.joint.rotation.set(a, 0, 0); l.knee.rotation.set(b, 0, 0);
-  }
-}
 // two-bone reach: bends a limb so its end lands on the target, with the elbow or knee toward the pole
 const DOWN = new THREE.Vector3(0, -1, 0);
 function reach(l, target, pole) {
@@ -642,7 +591,7 @@ function spot(near, far) {
 }
 function buildChaos() {
   crowd = []; planks = []; joltIn = 20; jolt = 0; wail = 0; sparks = null;
-  if (L.sea) return;
+  if (L.sea || L.island) return;
   const styles = ['man', 'woman', 'man', 'woman', 'child', 'oldman', 'crew'];
   [P.x, P.z] = [L.start[0], L.start[1]];
   for (let i = 0; i < (L.sky ? 16 : 11); i++) {
@@ -885,7 +834,7 @@ function place(o) {
 }
 function buildRescue() {
   rescuers = []; swimmers = [];
-  if (!L.sky) return;
+  if (!L.sky || L.island) return;
   for (let i = 0; i < 4; i++) { const b = rower(); place(b); if (!L.sea) b.z = i % 2 ? -12 : L.d + 12; rescuers.push(b); }
   for (let i = 0; i < 16; i++) {
     const p = person(['man', 'woman', 'oldman', 'child'][i % 4]); world.add(p.g);
@@ -944,7 +893,8 @@ function moveDebris(dt) {
   }
 }
 
-// icebergs, an island with a lit jetty, the sinking ship behind, and the people you saved
+// rocks, an island with a lit jetty, the sinking ship behind, and the people you saved
+const SEA_ROCK = std({ color: 0x4c5358, roughness: 0.95, flatShading: true });
 // jagged peaks: push every point of a fine sphere in or out by its own direction, so seams stay closed
 function bergGeo(r, seed) {
   const geo = new THREE.IcosahedronGeometry(r, 3), at = geo.attributes.position, v = new THREE.Vector3();
@@ -959,7 +909,7 @@ function bergGeo(r, seed) {
 function buildSea() {
   const berg = (x, z, r) => {
     const geo = bergGeo(r, rnd() * 9);
-    const m = part(geo, MAT.ice, x, r * 0.1, z, world); m.rotation.y = rnd() * 6;
+    const m = part(geo, SEA_ROCK, x, r * 0.1, z, world); m.rotation.y = rnd() * 6;
     solids.push({ x: x - r * 0.75, z: z - r * 0.75, w: r * 1.5, d: r * 1.5, y0: 0, y1: 99 });
   };
   for (const [x, z, r] of L.bergs) berg(x, z, r);
@@ -1011,13 +961,13 @@ function buildLevel(n) {
     }
   };
 
-  if (!L.sea) slab(MAT[L.floor], 0, -0.15, 0, L.w, 0.3, L.d);
+  if (!L.sea && !L.island) slab(MAT[L.floor], 0, -0.15, 0, L.w, 0.3, L.d);
   if (!L.sky) {
     for (const [x, z, w, d] of [[0, -0.5, L.w, 0.5], [0, L.d, L.w, 0.5], [-0.5, 0, 0.5, L.d], [L.w, 0, 0.5, L.d]]) slab(wallMat, x, L.h / 2, z, w, L.h, d);
     ceiling = new THREE.Mesh(new THREE.PlaneGeometry(L.w, L.d).rotateX(Math.PI / 2), MAT.ceil);
     ceiling.position.set(L.w / 2, L.h, L.d / 2); world.add(ceiling);
     for (let x = 6; x < L.w; x += 8) add(MAT.dark, box(0.35, 0.3, L.d, x, L.h - 0.15, L.d / 2));
-  } else if (!L.sea) {
+  } else if (!L.sea && !L.island) {
     for (const [x, z, w, d] of [[0, 0, L.w, 0.1], [0, L.d - 0.1, L.w, 0.1], [0, 0, 0.1, L.d], [L.w - 0.1, 0, 0.1, L.d]]) {
       for (const h of [0.55, 1.1]) add(MAT.rail, box(w, 0.08, d, x + w / 2, h, z + d / 2));
       for (let i = 0; i <= Math.max(w, d); i += 2) add(MAT.rail, box(0.1, 1.1, 0.1, x + Math.min(i, w), 0.55, z + Math.min(i, d)));
@@ -1152,6 +1102,8 @@ function buildLevel(n) {
   for (const r of rides) { quad = r; placeQuad(); }
   quad = rides[0] || null; if (quad) seats = quad.seats;
   if (L.sea) buildSea();
+  isle = L.island ? buildIsland(L, world, block) : null;
+  buildExtras();
   if (L.boat) {
     const [x, z] = L.boat, s = new THREE.Shape(); s.moveTo(-4, 0); s.quadraticCurveTo(0, 2.4, 4, 0); s.quadraticCurveTo(0, -2.4, -4, 0);
     add(MAT.white, new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.25 }).rotateX(-Math.PI / 2).translate(x, 0.45, z));
@@ -1159,15 +1111,9 @@ function buildLevel(n) {
     block(x - 4, z - 1.3, 8, 2.6);
   }
   if (L.sky) {
-    if (!L.sea) add(MAT.dark, box(L.w, 14, L.d - 0.4, L.w / 2, -7.3, L.d / 2));
-    for (let x = 3; !L.sea && x < L.w - 3; x += 1.8) for (const y of [-2, -5]) if (rnd() < 0.6) add(MAT.lamp, box(0.35, 0.35, 0.05, x, y, L.d - 0.2));
-    const berg = new THREE.IcosahedronGeometry(16, 2), at = berg.attributes.position, v = new THREE.Vector3();
-    for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i); v.multiplyScalar(1 + Math.sin(v.x * 0.7) * Math.sin(v.y * 0.9 + 2) * Math.sin(v.z * 0.6) * 0.5); at.setXYZ(i, v.x, v.y, v.z); }
-    berg.computeVertexNormals(); part(berg, MAT.ice, -40, L.sea ? -60 : -6, -35, world).scale.set(1.3, 1.1, 0.9);
-    const stars = new Float32Array(2400 * 3);
-    for (let i = 0; i < 2400; i++) { const a = rnd() * 7, e = Math.asin(rnd()) * 0.98 + 0.03; stars.set([Math.cos(a) * Math.cos(e) * 400, Math.sin(e) * 400, Math.sin(a) * Math.cos(e) * 400], i * 3); }
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(stars, 3));
-    world.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xcfe0ff, fog: false })));
+    const afloat = !L.sea && !L.island;
+    if (afloat) add(MAT.dark, box(L.w, 14, L.d - 0.4, L.w / 2, -7.3, L.d / 2));
+    for (let x = 3; afloat && x < L.w - 3; x += 1.8) for (const y of [-2, -5]) if (rnd() < 0.6) add(MAT.lamp, box(0.35, 0.35, 0.05, x, y, L.d - 0.2));
   }
   for (const [mat, list] of batch) {
     world.add(new THREE.Mesh(mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g))), mat)); list.forEach((g) => g.dispose());
@@ -1182,24 +1128,139 @@ function buildLevel(n) {
   ambience();
   buildChaos();
   buildHelpers(); buildRescue();
-  G.step = 0; G.called = 0; G.water = L.sea ? -0.05 : -1; showGoal();
+  G.step = 0; G.called = 0; G.water = L.sea ? -0.05 : L.island ? -0.55 : -1; showGoal();
 }
 function ambience() {
+  if (L.island) {
+    // the storm has blown itself out and the sun is coming up
+    scene.environmentIntensity = 0.3; sun.intensity = 1.7; sun.color.set(0xffd9b0);
+    scene.background = new THREE.Color(0x8fb4c8); scene.fog.color.set(0xb59a86); scene.fog.density = 0.006;
+    hemi.intensity = 1.3; moon.intensity = 0; waterU.deck.value = 1; waterU.dawn.value = waterU.shore.value = 1;
+    sky.mesh.visible = true; sky.u.dawn.value = 1; sun.color.set(0xffc890); sun.intensity = 1.45; hemi.intensity = 1.05; $('deckName').textContent = L.name; return;
+  }
   scene.environmentIntensity = L.sky ? 0.12 : 0.28; sun.intensity = L.sky ? 0.5 : 1.1; sun.color.set(L.sky ? 0xaac4ff : 0xffe2b8);
   scene.background = new THREE.Color(L.sky ? 0x02060f : 0x0a1217);
   scene.fog.color.copy(scene.background); scene.fog.density = L.sky ? 0.009 : 0.012;
   hemi.intensity = L.sky ? 0.6 : 0.75; moon.intensity = L.sky ? 1.3 : 0; waterU.deck.value = L.sky ? 1 : 0;
+  waterU.dawn.value = waterU.shore.value = 0; sky.mesh.visible = !!L.sky; sky.u.dawn.value = 0;
   $('deckName').textContent = L.name;
+}
+
+/* ---------- the voyage: missions, supplies and decisions ---------- */
+let story = fresh(), savedStory = fresh(), extras = [], isle = null;
+const PEOPLE_DONE = (id) => story.done.includes(id);
+function mission(id) {
+  if (!id || PEOPLE_DONE(id)) return;
+  story.done.push(id); tone(660, 0.5, 'sine', 0.22, 1320);
+  say(`Mission complete: ${MISSIONS.find((m) => m.id === id).text}`, 5);
+}
+const LABELS = { supply: 'Supplies', wood: 'Firewood', water: 'Fresh water', battery: 'Battery', manifest: 'Manifest', winch: 'Lifeboat winch', camp: 'Camp', radio: 'Transmitter' };
+function buildExtras() {
+  extras = [];
+  (L.extras || []).forEach((e, i) => {
+    const key = `${level}:${i}`, g = new THREE.Group(), y = L.sea ? 0 : floorAt(e.x, e.z), taken = story.taken.includes(key);
+    g.position.set(e.x, y, e.z); world.add(g);
+    if (e.type === 'supply') { part(box(0.8, 0.55, 0.6, 0, 0, 0), MAT.crate, 0, 0.3, 0, g); part(box(0.45, 0.02, 0.14, 0, 0, 0), MAT.red, 0, 0.59, 0, g); part(box(0.14, 0.021, 0.45, 0, 0, 0), MAT.red, 0, 0.59, 0, g); }
+    if (e.type === 'manifest') { part(box(0.45, 0.06, 0.6, 0, 0, 0), MAT.red, 0, 0.95, 0, g); part(box(0.4, 0.02, 0.55, 0, 0, 0), MAT.white, 0, 0.99, 0, g); }
+    if (e.type === 'winch') { part(box(0.5, 0.9, 0.5, 0, 0, 0), MAT.plate, 0, 0.45, 0, g); part(new THREE.TorusGeometry(0.38, 0.05, 8, 20), MAT.brass, 0, 1.15, 0, g); }
+    if (e.type === 'wood') for (let k = 0; k < 6; k++) part(cyl(0.12, 0.12, 1.3, 0, 0, 0, 7).rotateZ(Math.PI / 2), MAT.wood, 0, 0.12 + Math.floor(k / 3) * 0.22, (k % 3) * 0.24 - 0.24, g);
+    if (e.type === 'water') { part(cyl(0.34, 0.34, 0.8, 0, 0, 0, 18), MAT.crate, 0, 0.4, 0, g); part(cyl(0.3, 0.3, 0.02, 0, 0, 0, 18), MAT.go, 0, 0.81, 0, g); }
+    if (e.type === 'battery') { part(box(0.6, 0.4, 0.35, 0, 0, 0), MAT.dark, 0, 0.2, 0, g); for (const dx of [-0.18, 0.18]) part(cyl(0.05, 0.05, 0.1, 0, 0, 0, 8), MAT.brass, dx, 0.45, 0, g); }
+    let parent = null;
+    if (e.type === 'parent') { parent = person('woman'); shade(parent.g); g.add(parent.g); }
+    const gone = taken && !['winch', 'camp', 'radio', 'parent'].includes(e.type);
+    g.visible = !gone;
+    if (taken && e.type === 'camp' && isle) isle.camp.visible = true;
+    extras.push({ ...e, key, y, g, used: taken, parent });
+  });
+}
+const take_ = (e) => { e.used = true; story.taken.push(e.key); };
+const allDone = (m) => extras.filter((e) => e.m === m).every((e) => e.used);
+function updateExtras(dt) {
+  for (const e of extras) {
+    if (L.sea && !e.used) { e.g.position.y = G.water - 0.15 + Math.sin(G.t * 2 + e.x) * 0.1; e.g.rotation.y += dt * 0.4; }
+    if (e.used) continue;
+    const d = Math.hypot(P.x - e.x, P.z - e.z), reach = P.driving ? quad.reach + 1 : 1.4;
+    if (['supply', 'wood', 'water', 'battery', 'manifest'].includes(e.type) && d < reach && (L.sea || Math.abs(P.y - e.y) < 1.2)) {
+      take_(e); e.g.visible = false; tone(520, 0.35, 'sine', 0.2, 1040);
+      if (e.type === 'supply') { story.supplies++; say(`Emergency supplies: ${story.supplies}`, 2.5); } else say(`${LABELS[e.type]} collected.`, 2.5);
+      if (e.type === 'manifest') tell('manifest');
+      if (e.m && allDone(e.m)) mission(e.m);
+    }
+    if (e.type === 'parent') {
+      const child = people.find((p) => p.id === e.child);
+      animate(e.parent, dt, false); e.parent.g.rotation.y = Math.atan2(-(P.x - e.x), -(P.z - e.z));
+      if (child?.state === 'following' && Math.hypot(child.p.g.position.x - e.x, child.p.g.position.z - e.z) < 3.5 && Math.abs(child.p.g.position.y - e.y) < 1.5) {
+        take_(e); child.state = 'saved'; child.x = e.x + 0.8; child.z = e.z; child.y = e.y; child.p.g.position.set(child.x, child.y, child.z); G.saved++;
+        tell('mum'); mission(e.m);
+      }
+    }
+  }
+}
+function useExtra(e) {
+  if (e.type === 'winch') { take_(e); tone(90, 1.2, 'sawtooth', 0.2, 60); e.g.children[1].rotation.z = 1.2; if (allDone(e.m)) { tell('winch'); mission(e.m); } else say('One winch wound. Now the other.', 3); }
+  if (e.type === 'camp') { take_(e); isle.camp.visible = true; gatherSurvivors(e); tell('camp'); choose_('rations', () => checkGoal()); }
+  if (e.type === 'radio') choose_('signal', () => { take_(e); startRescue(); });
+}
+// the people you brought to safety wait around the fire
+function gatherSurvivors(e) {
+  const styles = ['woman', 'man', 'child', 'oldman', 'crew'];
+  for (let i = 0; i < Math.min(G.saved, 14); i++) {
+    const a = i / Math.min(G.saved, 14) * Math.PI * 2, p = person(styles[i % 5]);
+    p.g.position.set(e.x + Math.cos(a) * 3.4, 0, e.z + 2 + Math.sin(a) * 3.4); p.g.rotation.y = Math.atan2(Math.cos(a), Math.sin(a));
+    animate(p, 0, false); shade(p.g); world.add(p.g);
+  }
+}
+let choosing = null;
+function choose_(id, then) {
+  const c = CHOICES[id];
+  G.state = 'choice'; document.exitPointerLock?.(); for (const k in keys) keys[k] = false;
+  $('choiceTitle').textContent = c.title; $('choiceText').textContent = c.text;
+  $('choiceList').replaceChildren(...c.options.map(([value, label, after], i) => {
+    const b = el('button', label, i ? 'plain' : '');
+    b.onclick = () => {
+      story.choices[id] = value; choosing = null; G.state = 'play'; screen(null); lock();
+      if (id === 'boat' && value === 'wait') { G.saved += 3; P.warmth = Math.max(25, P.warmth - 35); }
+      then?.(); if (G.state === 'play') say(after, 5);
+    };
+    return b;
+  }));
+  choosing = 0; screen('choice'); $('choiceList').children[0].focus();
+}
+function choiceKey(e) {
+  const k = e.code;
+  if (!/^(Arrow|Enter|Space|Key[WS])/.test(k)) return;
+  e.preventDefault();
+  const list = $('choiceList').children;
+  if (k === 'Enter' || k === 'Space') { if (!e.repeat) list[choosing].click(); return; }
+  choosing = (choosing + 1) % list.length; list[choosing].focus();
+}
+
+/* ---------- rescue at last ---------- */
+let vessel = null, rescueT = 0;
+function startRescue() {
+  G.state = 'rescue'; rescueT = 0; screen('rescue'); document.exitPointerLock?.(); hush(); tell('radio');
+  isle.beacon.material.color.set(0x4ee39a);
+  vessel = rescueShip(world); me.g.visible = false; beacon.visible = false;
+}
+function runRescue(dt) {
+  rescueT += dt;
+  const k = Math.min(1, rescueT / 11), e = k * k * (3 - 2 * k);
+  vessel.position.set(150 - e * 108, G.water + 0.2, 112 - e * 8); vessel.rotation.y = Math.PI;
+  camera.position.set(38 + k * 8, 7 - k * 2, 66 + k * 5); camera.lookAt(vessel.position.x * 0.55 + 20, 2, 104);
+  $('rescueText').textContent = rescueT < 6 ? 'The signal is answered.' : 'A rescue vessel rounds the point.';
+  if (Math.floor(rescueT * 2) !== Math.floor((rescueT - dt) * 2) && rescueT > 6 && rescueT < 8) tone(150, 1.6, 'sawtooth', 0.12, 148);
+  if (rescueT > 12) end(true);
 }
 
 /* ---------- moving between decks ---------- */
 // visited decks are kept exactly as you left them
 let decks = {};
-const capture = () => ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, step: G.step, called: G.called, water: G.water, at: G.t, key: P.key });
+const capture = () => ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, extras, isle, step: G.step, called: G.called, water: G.water, at: G.t, key: P.key });
 function restore(n) {
   const d = decks[n]; delete decks[n];
   level = n; L = LEVELS[n];
-  ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers } = d);
+  ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, extras, isle } = d);
   G.step = d.step; G.called = d.called; P.key = d.key;
   // the sea kept rising while you were away, but never so far that you cannot wade back
   G.water = Math.min(d.water + G.rate * (L.rise ?? 1) * (G.t - d.at), Math.max(d.water, 1));
@@ -1234,7 +1295,7 @@ function travel(to) {
   if (up && cleared()) for (const p of people) if (p.state === 'following') { p.state = 'saved'; p.p.g.visible = false; G.saved++; }
   const belt = P.belt;
   hush(); decks[level] = capture(); scene.remove(world); world = null;
-  const first = !decks[to], fresh = to > G.frontier;
+  const first = !decks[to], newDeck = to > G.frontier;
   if (!first) restore(to);
   else { buildLevel(to); if (to < G.frontier) clearDeck(); }
   P.belt = belt;
@@ -1244,7 +1305,7 @@ function travel(to) {
     const u = upSpot(); P.x = u.x; P.z = u.z; P.yaw = Math.PI;
   }
   P.y = floorAt(P.x, P.z); P.pitch = 0; P.breath = 100;
-  if (fresh) { G.frontier = to; G.savedAtStart = G.saved; P.warmth = Math.min(100, P.warmth + 40); arrive(); }
+  if (newDeck) { G.frontier = to; G.savedAtStart = G.saved; savedStory = clone(story); P.warmth = Math.min(100, P.warmth + 40); arrive(); }
   else { queue = []; say(`${L.name}. ${up ? 'Up you go.' : 'You went back down.'}`, 3); }
   $('climb').textContent = `${up ? 'Climbing to' : 'Going back to'} ${L.name}`;
   $('climb').classList.remove('go'); void $('climb').offsetWidth; $('climb').classList.add('go');
@@ -1262,12 +1323,18 @@ function showGoal() {
   const s = step();
   if (!s) { if (level <= 3) $('goal').textContent = `Deck clear. Stairs to ${LEVELS[level + 1].name} (E, on foot)`; return; }
   let extra = '';
+  if (s.do === 'collect') { const all = extras.filter((e) => s.kinds.includes(e.type)); extra = ` · ${all.filter((e) => e.used).length}/${all.length}`; }
   if (s.do === 'rescue') extra = ` · ${people.filter((p) => p.state === 'saved').length}/${s.ids.length} safe, ${seats.length}/${quad?.cap ?? 0} aboard`;
   if (s.do === 'gather') extra = ` · ${s.ids.filter((id) => people.find((p) => p.id === id).state === 'following').length}/${s.ids.length} with you`;
   $('goal').textContent = s.text + extra;
 }
 function goalSpot() {
   const s = step(); if (!s) return upSpot();
+  if (s.do === 'collect' || s.do === 'use') {
+    const left = extras.filter((e) => !e.used && (s.do === 'use' ? e.type === s.id : s.kinds.includes(e.type)));
+    left.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+    return left[0] ? { x: left[0].x, z: left[0].z, y: left[0].y } : null;
+  }
   const at = (o) => o && { x: o.x, z: o.z, y: o.y ?? floorAt(o.x, o.z) };
   if (s.do === 'item') return at(items.find((i) => i.type === s.id));
   if (s.do === 'door') { const d = doors.find((i) => i.id === s.id); return { x: d.cx, z: d.cz, y: d.y }; }
@@ -1293,6 +1360,8 @@ function checkGoal() {
   if (s.do === 'door') done = doors.find((d) => d.id === s.id).open;
   if (s.do === 'help') done = people.find((p) => p.id === s.id).state === 'following';
   if (s.do === 'drive') done = P.driving;
+  if (s.do === 'collect') done = extras.filter((e) => s.kinds.includes(e.type)).every((e) => e.used);
+  if (s.do === 'use') done = extras.find((e) => e.type === s.id).used;
   if (s.do === 'gather') done = s.ids.every((id) => people.find((p) => p.id === id).state === 'following');
   if (s.do === 'zone') done = near && people.filter((p) => p.state === 'following').every((p) => Math.hypot(p.p.g.position.x - P.x, p.p.g.position.z - P.z) < 12);
   if (s.do === 'rescue') {
@@ -1307,13 +1376,13 @@ function checkGoal() {
   if (!done) return;
   G.step++; tone(440, 0.3, 'sine', 0.2, 880);
   if (!cleared()) { showGoal(); say(step().text, 4); return; }
-  if (level <= 3) deckClear(); else nextLevel();
+  if (level <= 3) deckClear(); else if (!L.island) nextLevel();
 }
 // only the lifeboat and the island end a deck for good
 function nextLevel() {
   G.saved += people.filter((p) => p.state === 'following').length;
   if (level === LEVELS.length - 1) return end(true);
-  G.savedAtStart = G.saved;
+  G.savedAtStart = G.saved; savedStory = clone(story);
   const carry = P.belt;
   hush(); forget(); buildLevel(level + 1); G.frontier = level; P.belt = carry; P.warmth = Math.min(100, P.warmth + 40); P.breath = 100; arrive();
 }
@@ -1323,7 +1392,7 @@ let msgT = 0, queue = [];
 const say = (text, s = 3) => { $('msg').textContent = text; msgT = s; };
 // the story and the controls arrive one caption at a time once the game is running
 const INTRO = [
-  ['15 April 1912. The ship has struck ice and the sea is coming in.', 4.5],
+  ['You are Rowan Hale, junior crew of the SS Meridian. She has been rammed in the storm.', 5],
   ['Move with the arrow keys. Look with the mouse. Shift runs. Space jumps, even over guard rails.', 5],
   ['Follow the green light and the arrow to your next goal.', 4.5],
   ['Press E at the motorbike to ride it. It saves the long walk.', 4.5],
@@ -1337,7 +1406,8 @@ const NOTES = [
   ['The Grand Staircase. Use the lift and the escalator.', 5],
   ['B Deck cabins. Open the doors and gather everyone.', 6],
   ['The boat deck. Take everyone you can.', 5],
-  ['Steer for the island. Mind the ice.', 6],
+  ['Steer for the island. Mind the rocks. Haul in supplies and anyone in the water.', 6],
+  ['Dawn. The storm has passed. Look after your people and call for help.', 6],
 ];
 let ac, rush, hum, engine, engineGain, master, voiceBus, fxBus, ambBus, voice = null, waiting = null;
 const clips = {}, said = {};
@@ -1385,7 +1455,7 @@ function hush() {
   if (voice) { voice.onended = null; try { voice.stop(); } catch {} voice = null; }
 }
 // your replies come on their own after someone speaks to you
-const REPLY = { locked: 'yLocked', mary: 'yMary', tom: 'yTom', follow: 'yFollow', seatman: 'ySeat', seatwoman: 'ySeat', seatchild: 'ySeat', ouch: 'ySorry', busy: 'yBusy', gaveup: 'yGaveup', rude1: 'yRude1', rude2: 'yRude2', rude3: 'yRude3', swim: 'ySwim', ann: 'yCabin', rose: 'yCabin', kofi: 'yCabin', land: 'yLand' };
+const REPLY = { locked: 'yLocked', mary: 'yMary', tom: 'yTom', follow: 'yFollow', seatman: 'ySeat', seatwoman: 'ySeat', seatchild: 'ySeat', ouch: 'ySorry', busy: 'yBusy', gaveup: 'yGaveup', rude1: 'yRude1', rude2: 'yRude2', rude3: 'yRude3', swim: 'ySwim', ann: 'yCabin', rose: 'yCabin', kofi: 'yCabin', land: 'yLand', nia: 'yNia', sam: 'ySam' };
 const POOL = {}, last = {};
 for (const key in VOICES) (POOL[key.split('_')[0]] ||= []).push(key);
 function pick(name, style) {
@@ -1407,7 +1477,7 @@ const tell = (name, style) => speak(name, 0, style);
 function arrive() { queue = level === 0 ? INTRO.slice() : [NOTES[level]]; msgT = 0; }
 
 /* ---------- using things ---------- */
-const PEOPLE_NAMES = { mary: 'Mary', tom: 'Tom', ann: 'Ann', joe: 'Joe', rose: 'Rose', kofi: 'Kofi', eli: 'Old Eli' };
+const PEOPLE_NAMES = { nia: 'Nia', sam: 'Sam', mary: 'Mary', tom: 'Tom', ann: 'Ann', joe: 'Joe', rose: 'Rose', kofi: 'Kofi', eli: 'Old Eli' };
 function swimmer() {
   const w = swimmers.find((q) => Math.hypot(q.x - quad.x, q.z - quad.z) < 6);
   return w ? { kind: 'swim', o: w, x: w.x, z: w.z, y: G.water - 0.6, name: 'Swimmer', act: 'Pull aboard' } : null;
@@ -1430,6 +1500,7 @@ function target() {
   if (step()?.do === 'board') all.push({ kind: 'board', x: L.boat[0], z: L.boat[1] + 1.5, y: 0, name: 'Lifeboat', act: 'Board' });
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
   const ahead = { x: P.x + fx * 1.2, z: P.z + fz * 1.2, y: P.y - 0.3 };
+  for (const e of extras) if (!e.used && ['winch', 'camp', 'radio'].includes(e.type) && (e.type === 'winch' || step()?.id === e.type)) all.push({ kind: 'extra', o: e, x: e.x, z: e.z, y: e.y, name: LABELS[e.type], act: { winch: 'Wind', camp: 'Set up', radio: 'Send signal' }[e.type] });
   const up = upSpot(), down = downSpot();
   if (up && (cleared() || level < G.frontier) && Math.hypot(up.x - P.x, up.z - P.z) < up.r && Math.abs(up.y - P.y) < 1) all.push({ kind: 'up', ...ahead, name: LEVELS[level + 1].name, act: 'Climb up' });
   if (down && Math.hypot(down.x - P.x, down.z - P.z) < 1.9 && Math.abs(down.y - P.y) < 1.2) all.push({ kind: 'down', ...ahead, name: LEVELS[level - 1].name, act: 'Go back down' });
@@ -1471,7 +1542,7 @@ function interact() {
     if (o.open) summon(o);
   }
   if (t.kind === 'item') take(o);
-  if (t.kind === 'help') { o.state = 'following'; tell(o.id); }
+  if (t.kind === 'help') { o.state = 'following'; tell(o.id); mission(o.m); }
   if (t.kind === 'seat') {
     if (seats.length >= quad.cap) return say('No seat free. Drive to the green light.');
     o.state = 'aboard'; seats.push(o); tell(o.style === 'child' ? 'seatchild' : o.style === 'woman' ? 'seatwoman' : 'seatman');
@@ -1487,8 +1558,9 @@ function interact() {
     quad.solids.forEach((o) => (o.off = true));
     say('No room to get off here.');
   }
-  if (t.kind === 'board') nextLevel();
+  if (t.kind === 'board') { if (story.choices.boat) nextLevel(); else choose_('boat', () => nextLevel()); }
   if (t.kind === 'up') travel(level + 1);
+  if (t.kind === 'extra') useExtra(o);
   if (t.kind === 'down') travel(level - 1);
   if (t.kind === 'swim') {
     const p = person('man'), i = quad.seats.push(p) - 1; p.g.position.set(i % 2 ? 0.45 : -0.45, 0.3, 1.9 - Math.floor(i / 2) * 0.45); quad.body.add(p.g); animate(p, 0, false, true);
@@ -1542,6 +1614,7 @@ addEventListener('keydown', (e) => {
   if (!e.repeat && e.code === 'KeyH' && G.state === 'play') honk();
   if (!e.repeat && e.code === 'KeyC' && G.state === 'play') cycleView();
   if (G.state === 'film') { if (!e.repeat && /^(Space|Enter|Escape)$/.test(e.code)) { e.preventDefault(); skipFilm(); } return; }
+  if (G.state === 'choice') return choiceKey(e);
   if (G.state === 'pause' || G.state === 'menu') return menuKey(e);
   if (!e.repeat && (e.code === 'KeyP' || e.code === 'Escape') && G.state === 'play') pause();
 });
@@ -1556,11 +1629,12 @@ document.addEventListener('pointerlockchange', () => { if (document.pointerLockE
 
 /* ---------- game flow ---------- */
 function screen(id) {
-  for (const s of ['over', 'film']) $(s).hidden = s !== id;
+  for (const s of ['over', 'film', 'choice', 'rescue']) $(s).hidden = s !== id;
   $('paused').hidden = id !== 'paused' && id !== 'menu'; $('paused').classList.toggle('title', id === 'menu'); $('menuNote').hidden = id !== 'menu';
-  $('hud').hidden = id === 'menu' || id === 'film' || id === 'paused'; }
-function begin(n) {
+  $('hud').hidden = !!id && id !== 'over'; }
+function begin(n, again = false) {
   initAudio(); resize(); forget(); G.frontier = n;
+  story = again ? clone(savedStory) : fresh(); savedStory = clone(story);
   for (const k in said) delete said[k];
   hush();
   Object.assign(P, { warmth: 100, breath: 100, stamina: 100, belt: false });
@@ -1687,14 +1761,16 @@ function drawMenu() {
     drawMap(goalSpot(), c.getContext('2d'), 900, 576);
     body.append(el('p', 'White arrow: you · Green ring: your goal · Pink: people waiting · Red: vehicles', 'note'));
   } else if (id === 'brief' && titled) {
-    body.append(el('p', 'April 1912. RMS Titanic has struck an iceberg and you are below decks on E Deck.'), el('p', 'Climb deck by deck, save who you can, and take them by lifeboat to the island. Stairs stay open, so you can go back down to any deck you have been through.'));
+    body.append(el('p', 'You are Rowan Hale, a junior crew member of the SS Meridian, a luxury liner rammed during a storm.'), el('p', 'Climb deck by deck, find the missing, reunite families and fill the lifeboats. Cross to the island, make camp and call for rescue. What you do decides how it ends.'));
   } else if (id === 'brief') {
-    body.append(el('h3', L.name), el('p', 'RMS Titanic has struck an iceberg. Escape the flooding decks, save who you can, and take them by lifeboat to the island.'));
+    body.append(el('h3', L.name), el('p', L.island ? 'You reached the island. Make camp, find the old station and call for rescue.' : 'The Meridian is sinking. Climb out, save who you can and take them by lifeboat to the island.'));
     const ol = el('ol');
     L.steps.forEach((s, i) => ol.append(el('li', s.text || 'Cross the open sea to the island', i < G.step ? 'done' : i === G.step ? 'now' : '')));
     body.append(ol);
+    const side = MISSIONS.filter((m) => m.deck === level);
+    if (side.length) { const more = el('ul'); for (const m of side) more.append(el('li', m.text, story.done.includes(m.id) ? 'done' : '')); body.append(el('h3', 'Missions on this deck'), more); }
   } else if (id === 'stats' || id === 'resume') {
-    const rows = [['Deck', `${level + 1} of ${LEVELS.length} · ${L.name}`], ['Time aboard', clock(G.t)], ['People saved', G.saved], ['People knocked down', G.bumps], ['Following you', people.filter((q) => q.state === 'following').length], ['Difficulty', cap(opts.difficulty)]];
+    const rows = [['Deck', `${level + 1} of ${LEVELS.length} · ${L.name}`], ['Time aboard', clock(G.t)], ['People saved', G.saved], ['People knocked down', G.bumps], ['Missions completed', `${story.done.length} of ${MISSIONS.length}`], ['Emergency supplies', story.supplies], ['Following you', people.filter((q) => q.state === 'following').length], ['Difficulty', cap(opts.difficulty)]];
     const table = el('dl'); for (const [a, b] of rows) table.append(el('dt', a), el('dd', String(b))); body.append(table);
     if (id === 'stats') for (const [name, key] of [['Warmth', 'warmth'], ['Breath', 'breath'], ['Stamina', 'stamina']]) {
       const bar = el('div', name, 'meter'), fill = el('i'); fill.style.width = Math.max(0, P[key]) + '%'; fill.id = 'm-' + key; bar.append(el('span')); bar.lastChild.append(fill); body.append(bar);
@@ -1716,7 +1792,7 @@ function choose(i) {
   if (id === 'start') return playIntro();
   if (confirm && armed !== i) { armed = i; return drawMenu(); }
   armed = null;
-  if (id === 'deck') return begin(G.frontier);
+  if (id === 'deck') return begin(G.frontier, true);
   if (id === 'new') { view = 0; G.savedAtStart = 0; return begin(0); }
   if (id === 'title') return title();
   if (id === 'quit') return window.__TAURI__.window.getCurrentWindow().close();
@@ -1756,7 +1832,7 @@ function showcase() { forget(); buildLevel(4); G.water = -7; me.g.visible = fals
 let film = null, bloomWas = 0;
 function playIntro() {
   initAudio(); resize(); hush(); ac?.resume(); lock();
-  film = makeFilm({ person, animate, weld, bergGeo, tone, rumble, env: scene.environment, play: (name) => {
+  film = makeFilm({ person, animate, weld, tone, rumble, env: scene.environment, play: (name) => {
     if (!ac || !clips[name]) return null;
     const src = ac.createBufferSource(); src.buffer = clips[name]; src.connect(voiceBus); src.start(); return src;
   } });
@@ -1778,10 +1854,11 @@ function end(won, why) {
   G.state = 'over'; document.exitPointerLock?.();
   if (engineGain) engineGain.gain.value = 0;
   hush();
-  $('overTitle').textContent = won ? 'Successful escape' : 'Lost with the ship';
-  $('overText').textContent = won ? `You reached the island after ${clock(G.t)}. You brought to safety ${G.saved} ${G.saved === 1 ? 'person' : 'people'}${G.bumps ? ` and knocked people down ${G.bumps} ${G.bumps === 1 ? 'time' : 'times'}` : ''}.` : `${why} You had saved ${G.saved}.`;
+  const last_ = ending(story, G.saved);
+  $('overTitle').textContent = won ? last_.title : 'Lost with the Meridian';
+  $('overText').textContent = won ? last_.text : `${why} You had saved ${G.saved}.`;
   $('retry').hidden = won;
-  screen('over'); speak(won ? 'won' : 'lost');
+  screen('over'); $('hud').hidden = won; speak(won ? 'won' : 'lost');
 }
 
 /* ---------- the map ---------- */
@@ -1885,6 +1962,16 @@ function update(dt) {
   if (!P.driving) me.g.rotation.set(0, P.yaw, 0);
   animate(me, dt, moving, P.driving);
   if (P.driving && !quad.boat) ride(me, quad);
+  if (!P.driving && depth > 1.2) {
+    // out of your depth: lean into it, arms sweeping and legs kicking
+    const beat = G.t * (moving ? 6.5 : 3.2);
+    me.torso.rotation.x = moving ? -0.75 : -0.15; me.head.rotation.x = moving ? 0.6 : 0.1;
+    me.limbs.forEach((l) => {
+      l.joint.rotation.x = l.leg ? 0.15 + Math.sin(beat + l.phase * 1.57) * 0.35 : 1.5 + Math.sin(beat) * 1.1;
+      l.joint.rotation.z = l.leg ? 0 : Math.sign(l.x) * (0.35 + (Math.cos(beat) + 1) * 0.45);
+      l.knee.rotation.x = l.leg ? -0.45 - Math.sin(beat + l.phase * 1.57) * 0.3 : 0.4;
+    });
+  }
   if (!P.ground && !P.driving) me.limbs.forEach((l) => (l.joint.rotation.x = l.leg ? 0.7 * l.phase : -2.2));
   if (P.driving && !quad.boat) seats.forEach((p, i) => {
     const at = new THREE.Vector3(...quad.slots[i]).applyMatrix4(quad.g.matrixWorld);
@@ -1978,8 +2065,9 @@ function update(dt) {
   if ((msgT -= dt) < 0) { const next = queue.shift(); if (next) say(...next); else $('msg').textContent = ''; }
   for (const k of ['warmth', 'breath', 'stamina']) $(k).style.width = Math.max(0, P[k]) + '%';
   $('time').textContent = clock(G.t);
-  $('waterInfo').textContent = L.sea ? `Island ${Math.max(0, Math.round(P.z - 14))} m ahead` : depth < 0 ? `Water ${(-depth).toFixed(1)} m below you` : `Water around you: ${depth.toFixed(1)} m`;
+  $('waterInfo').textContent = L.island ? `Supplies ${story.supplies}` : L.sea ? `Island ${Math.max(0, Math.round(P.z - 14))} m ahead` : depth < 0 ? `Water ${(-depth).toFixed(1)} m below you` : `Water around you: ${depth.toFixed(1)} m`;
   drawMap(spot);
+  updateExtras(dt);
   checkGoal();
   if (G.state === 'play') {
     if (P.warmth <= 0) end(false, 'The freezing water took your strength.');
@@ -2005,6 +2093,7 @@ function device(pad) {
   if (G.state === 'pause' || G.state === 'menu') drawMenu();
 }
 const press = (code) => menuKey({ code, repeat: false, preventDefault() {} });
+const press_ = (code) => choiceKey({ code, repeat: false, preventDefault() {} });
 function pollPad(now) {
   const g = gamepad();
   Object.assign(stick, { lx: 0, ly: 0, rx: 0, ry: 0, gas: 0, run: false, jump: false });
@@ -2020,6 +2109,7 @@ function pollPad(now) {
     return;
   }
   if (G.state === 'film') { if (hit(0) || hit(9)) skipFilm(); return; }
+  if (G.state === 'choice') { if (hit(12) || hit(13) || (Math.abs(ly) > 0.6 && !heldDir)) press_('ArrowDown'); heldDir = Math.abs(ly) > 0.6 ? 'y' : ''; if (hit(0)) press_('Enter'); return; }
   if (G.state === 'menu' && hit(9)) return playIntro();
   if (G.state === 'over') { if (hit(0) || hit(9)) ($('retry').hidden ? $('again') : $('retry')).click(); return; }
   // in the pause menu: one step per push, repeating while held
@@ -2032,6 +2122,21 @@ addEventListener('gamepadconnected', () => { if (G.state === 'play') say('Contro
 addEventListener('gamepaddisconnected', () => { device(false); if (G.state === 'play') pause(); else if (G.state === 'pause' || G.state === 'menu') drawMenu(); });
 addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 4) device(false); });
 
+const rain = makeRain(1600, 46); scene.add(rain);
+let flashIn = 5, flash = 0;
+function weather(dt) {
+  const storm = !film && !!L?.sky && !L.island;
+  rain.visible = storm;
+  sky.u.time.value = performance.now() / 1000; sky.mesh.position.copy(camera.position);
+  const boating = !!quad?.boat && P.driving && G.state === 'play' && Math.abs(quad.v) > 1.5;
+  spray.step(dt, boating ? quad.g.position : null, quad?.yaw || 0, quad?.v || 0, G.water || 0);
+  if (!storm) { sky.u.flash.value = waterU.flash.value = 0; return; }
+  rain.userData.fall(dt, camera.position);
+  if ((flashIn -= dt) < 0) { flashIn = 6 + Math.random() * 12; flash = 0.5; setTimeout(() => { if (G.state === 'play') tone(52, 2.6, 'sawtooth', 0.2, 22); }, 500 + Math.random() * 900); }
+  flash = Math.max(0, flash - dt);
+  const lit = flash > 0.35 || (flash > 0.1 && flash < 0.2);
+  hemi.intensity = 0.6 + (lit ? 3.5 : 0); sky.u.flash.value = waterU.flash.value = lit ? 1 : 0;
+}
 let prev = performance.now(), frames = 0, since = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
@@ -2039,6 +2144,8 @@ function frame(now) {
   pollPad(now);
   if (G.state === 'play') update(dt);
   if (G.state === 'film') runFilm(dt);
+  if (G.state === 'rescue') runRescue(dt);
+  weather(dt);
   if (G.state === 'menu') { camera.position.set(14 + Math.sin(now / 5000) * 3, 6, 24); camera.rotation.set(-0.16, -1.45 + Math.sin(now / 9000) * 0.4, 0); }
   waterU.time.value = now / 1000; if (!film) water.position.y = G.water;
   if (opts.glow) composer.render(); else renderer.render(film ? film.scene : scene, camera);
@@ -2046,7 +2153,7 @@ function frame(now) {
 }
 $('skip').onclick = skipFilm;
 $('again').onclick = () => { view = 0; G.savedAtStart = 0; begin(0); };
-$('retry').onclick = () => begin(G.frontier);
+$('retry').onclick = () => begin(G.frontier, true);
 apply(); title();
 requestAnimationFrame(frame);
 // F11 switches full screen inside the Windows app

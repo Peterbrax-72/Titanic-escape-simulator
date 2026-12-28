@@ -16,7 +16,15 @@ def scene(size=1024):
         x, y, r = random.random() * size, random.random() * size * .5, random.random() * 2.4 * s
         d.ellipse([x, y, x + r, y + r], fill=(214, 228, 255))
     p = lambda pts: [(x * s, y * s) for x, y in pts]
-    d.polygon(p([(0, 700), (70, 520), (130, 580), (185, 450), (300, 700)]), fill=ICE)
+    # lightning, and the dark freighter that rammed her
+    d.line(p([(150, 0), (205, 130), (160, 150), (235, 300), (190, 315), (262, 455)]), fill=ICE, width=max(1, int(9 * s)), joint='curve')
+    d.polygon(p([(-20, 575), (175, 560), (300, 600), (255, 720), (-20, 720)]), fill=(34, 30, 30))
+    d.polygon(p([(-20, 672), (268, 672), (255, 720), (-20, 720)]), fill=(92, 48, 36))
+    d.rectangle(p([(25, 490), (130, 563)]), fill=(96, 92, 84))
+    d.rectangle(p([(55, 435), (100, 490)]), fill=(92, 48, 36))
+    for x in (38, 68, 98):
+        d.rectangle(p([(x, 508), (x + 18, 526)]), fill=(255, 208, 120))
+    d.ellipse(p([(225, 596), (245, 616)]), fill=(255, 60, 40))
     ship = Image.new('RGBA', (size, size))
     k = ImageDraw.Draw(ship)
     for x in (400, 510, 620, 730):
@@ -35,6 +43,12 @@ def scene(size=1024):
         shade = tuple(max(0, c - i * 4) for c in SEA)
         pts = [(x, y + (12 if (x // 80 + i) % 2 else -6)) for x in range(-80, 1120, 80)]
         d.polygon(p(pts + [(1100, 1024), (-80, 1024)]), fill=shade)
+    rain = Image.new('RGBA', (size, size))
+    r = ImageDraw.Draw(rain)
+    for _ in range(520):
+        x, y = random.random() * size, random.random() * size
+        r.line([(x, y), (x - 9 * s, y + 34 * s)], fill=(196, 222, 240, 70), width=max(1, int(2 * s)))
+    im.paste(rain, (0, 0), rain)
     return im
 
 def font(px):
