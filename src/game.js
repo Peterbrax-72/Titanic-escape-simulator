@@ -52,11 +52,13 @@ composer.addPass(new ShaderPass({
       c *= 1. - .34*smoothstep(.34,.82, length(v-.5));
       gl_FragColor = vec4(c, 1.); }`,
 }));
-const opts = { graphics: 'ultra', res: 'ultra', shadows: 'ultra', glow: true, bright: 115, fps: false, difficulty: 'hard',
+const opts = { graphics: 'ultra', res: 'ultra', shadows: 'ultra', glow: false, bright: 115, fps: false, difficulty: 'hard',
   volume: 50, voices: 100, effects: 100, ambience: 100,
   mouse: 100, padOn: true, stick: 100, invert: false, rumble: true };
 try { Object.assign(opts, JSON.parse(localStorage.getItem('titanic-options-2') || '{}')); } catch {}
-const PRESETS = { low: { res: 'low', shadows: 'off', glow: false }, medium: { res: 'medium', shadows: 'medium', glow: false }, high: { res: 'high', shadows: 'high', glow: true }, ultra: { res: 'ultra', shadows: 'ultra', glow: true } };
+// glow now starts off, also for settings saved by earlier versions; turning it on afterwards sticks
+if (!opts.glowChosen) { opts.glow = false; opts.glowChosen = true; }
+const PRESETS = { low: { res: 'low', shadows: 'off' }, medium: { res: 'medium', shadows: 'medium' }, high: { res: 'high', shadows: 'high' }, ultra: { res: 'ultra', shadows: 'ultra' } };
 const SHARP = { low: 0.75, medium: 1, high: 1.5, ultra: 2 }, SHADOW = { off: 0, medium: 1024, high: 2048, ultra: 4096 };
 function resize() {
   const w = innerWidth, h = innerHeight, pr = opts.res === 'low' || opts.res === 'medium' ? SHARP[opts.res] : Math.min(devicePixelRatio, SHARP[opts.res]);
@@ -2175,19 +2177,21 @@ function splash(x, z, n, power) {
   spray.burst(x, G.water, z, n, power); addRipple(x, z, Math.min(1.4, 0.4 + power * 0.4));
 }
 function buildPours() {
-  pours = []; pourLevel = L;
+  pours = []; pourLevel = world;
   if (L.sky) return;
   for (const [x, z, turn] of [[L.w * 0.22, 0.02, 0], [L.w * 0.52, L.d - 0.02, Math.PI], [L.w * 0.8, 0.02, 0]]) {
     const p = makePour(); p.mesh.position.set(x, 0, z); p.mesh.rotation.y = turn; world.add(p.mesh);
-    pours.push({ ...p, x, z: z + (turn ? -0.98 : 0.98), in: 0 });
+    pours.push({ ...p, x, z: z + (turn ? -1.19 : 1.19), in: 0, age: 0 });
   }
 }
 function splashes(dt) {
   if (!L || film) return;
-  if (pourLevel !== L) buildPours();
+  if (pourLevel !== world) buildPours();
   for (const p of pours) {
     const floor = floorAt(p.x, p.z), base = Math.max(floor, G.water);
-    p.mesh.visible = base < 2.3; p.u.bottom.value = base; p.u.time.value = performance.now() / 1000;
+    p.mesh.visible = base < 2.3; p.set(2.6, base); p.u.time.value = performance.now() / 1000;
+    if (G.state === 'play') p.age += dt;
+    p.u.spread.value = Math.min(5.5, 1.1 + p.age * 0.6); p.u.deep.value = G.water > floor ? 1 : 0;
     if (p.mesh.visible && (p.in -= dt) < 0) {
       p.in = 0.09;
       spray.burst(p.x, base, p.z, 4, 0.7);

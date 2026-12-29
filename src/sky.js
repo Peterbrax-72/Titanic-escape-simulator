@@ -81,29 +81,72 @@ export function makeSpray(count = 700) {
 }
 
 /* ---------- sea water pouring in through the hull ---------- */
+const NOISE = `float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }`;
+
+// A breach at +y `top` in a wall (local z = 0): the stream arcs out along +z, lands at `bottom`
+// and runs away across the floor. `spread` is how far it has run; `deep` is 1 once it lands in flood water.
 export function makePour() {
-  const u = { time: { value: 0 }, top: { value: 2.6 }, bottom: { value: 0 } };
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 8, 28), new THREE.ShaderMaterial({
-    uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `uniform float time, top, bottom; varying vec2 q;
-      void main(){ q = uv; float t = 1. - uv.y;
-        float wobble = sin(t*9. - time*7. + uv.x*5.)*.035*t;
-        vec3 p = vec3((uv.x-.5)*(.85 + t*.7), mix(top, bottom, t*(.35 + .65*t)), t*(1.25 - .3*t) + wobble + .04);
-        gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
-    fragmentShader: `uniform float time; varying vec2 q;
-      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-      float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
-      void main(){
-        float t = 1. - q.y;
-        float s = noise(vec2(q.x*14., q.y*3.5 + time*5.))*.6 + noise(vec2(q.x*31., q.y*9. + time*11.))*.4;
-        float edge = smoothstep(0.,.22,q.x)*smoothstep(1.,.78,q.x);
-        float froth = smoothstep(.55,1.,t);
-        vec3 c = mix(vec3(.2,.42,.48), vec3(.85,.93,.96), smoothstep(.45,.8,s) + froth*.45);
-        gl_FragColor = vec4(c, edge*(.3 + .5*s + froth*.2));
-        #include <colorspace_fragment>
-      }`,
-  }));
-  m.frustumCulled = false;
-  return { mesh: m, u };
+  const u = { time: { value: 0 }, top: { value: 2.6 }, bottom: { value: 0 }, reach: { value: 1.15 }, spread: { value: 0.6 }, deep: { value: 0 } };
+  const group = new THREE.Group();
+  const mat = (vertexShader, fragmentShader) => new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader, fragmentShader });
+
+  // the falling stream: a rounded ribbon that follows the arc the whole way down
+  const stream = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 24, 40), mat(
+    `uniform float time, top, bottom, reach; varying float t, a; varying vec3 nv, eye;
+    void main(){ t = 1. - uv.y; a = uv.x*6.2831853;
+      float drop = top - bottom;
+      vec2 side = normalize(vec2(reach, 2.*drop*t));              // (up, out), square to the flow
+      float shake = 1. + t*(.07*sin(t*9. - time*11. + a*2.) + .05*sin(t*19. - time*17. - a*3.));
+      float rx = (.24 + .2*t)*shake, ry = (.085 - .035*t)*shake;
+      vec3 p = vec3(cos(a)*rx, top - drop*t*t + side.x*sin(a)*ry, .04 + reach*t + side.y*sin(a)*ry);
+      vec4 mv = modelViewMatrix*vec4(p,1.);
+      nv = normalMatrix*vec3(cos(a)/rx, side.x*sin(a)/ry, side.y*sin(a)/ry); eye = -mv.xyz;
+      gl_Position = projectionMatrix*mv; }`,
+    `uniform float time; varying float t, a; varying vec3 nv, eye; ${NOISE}
+    void main(){
+      float along = sqrt(t + .03)*5. - time*4.2;                  // water speeds up as it falls
+      vec2 ring = vec2(cos(a), sin(a))*4.;
+      // long streaks drawn out along the flow
+      float s = noise(vec2(ring.x*1.3 + ring.y*.8, along*.55))*.6 + noise(vec2(ring.y*3.1 - ring.x*1.7, along*1.3 - time*2.))*.4;
+      float rim = pow(1. - abs(dot(normalize(nv), normalize(eye))), 2.);
+      float froth = smoothstep(.72, 1., t);
+      vec3 c = mix(vec3(.04,.19,.23), vec3(.4,.62,.68), smoothstep(.42,.75,s));
+      c = mix(c, vec3(.82,.9,.93), clamp(rim*.55 + froth*(.35 + s*.6) + smoothstep(.72,.9,s)*.5, 0., 1.));
+      gl_FragColor = vec4(c, clamp(.62 + rim*.3 + s*.2 + froth*.2, 0., .96)*smoothstep(0., .05, t + .02));
+      #include <colorspace_fragment>
+    }`));
+
+  // where it lands: churning foam, then a sheet running outwards over the floor
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(12, 9).rotateX(-Math.PI / 2).translate(0, 0, 4.5), mat(
+    `varying vec2 q; void main(){ q = position.xz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    `uniform float time, reach, spread, deep; varying vec2 q; ${NOISE}
+    void main(){
+      vec2 o = q - vec2(0., reach); float d = length(o*vec2(.85, 1.)), ang = atan(o.y, o.x);
+      float ragged = (noise(o*1.7) - .5)*.9 + (noise(o*5.) - .5)*.25;
+      float edge = mix(spread, 1.1, deep) + ragged;
+      if (d > edge) discard;
+      float run = noise(vec2(ang*5., d*2.6 - time*3.4))*.6 + noise(vec2(ang*11. + 7., d*5.5 - time*6.))*.4;
+      float wave = sin(d*11. - time*9. + noise(o*2.)*4.)*.5 + .5;
+      float churn = (1. - smoothstep(.2, .95, d))*(.45 + .7*noise(o*9. - time*5.));
+      float lip = smoothstep(edge - .22, edge - .02, d)*(1. - deep);
+      vec3 c = mix(vec3(.02,.13,.17), vec3(.25,.47,.55), smoothstep(.45,.8,run)*.8 + wave*.18);
+      float white = clamp(churn + lip*.6 + smoothstep(.7,.92,run)*.45, 0., 1.);
+      c = mix(c, vec3(.8,.9,.93), white);
+      float body = .66 + white*.3;
+      float foam = white*(1. - smoothstep(.6, edge, d));
+      gl_FragColor = vec4(c, mix(body*(1. - .25*smoothstep(edge - .1, edge, d)), foam, deep));
+      #include <colorspace_fragment>
+    }`));
+  sheet.renderOrder = 1; stream.renderOrder = 2;
+
+  // the hole torn in the plating
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(1, 11), new THREE.MeshBasicMaterial({ color: 0x04080a }));
+  hole.scale.set(0.42, 0.17, 1); hole.position.set(0, u.top.value, 0.035);
+  stream.frustumCulled = sheet.frustumCulled = false;
+  group.add(hole, stream, sheet);
+  // height of the breach and of whatever it lands on
+  const set = (top, bottom) => { u.top.value = top; u.bottom.value = bottom; hole.position.y = top; sheet.position.y = bottom + 0.04; };
+  return { mesh: group, u, set };
 }

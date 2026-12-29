@@ -1,7 +1,7 @@
 // The opening cutscene: how the voyage turned into an escape. Built from the same parts as the game.
 import * as THREE from 'three';
 import { std, MAT, water, waterU } from './kit.js';
-import { makeSky } from './sky.js';
+import { makeSky, makePour, makeSpray } from './sky.js';
 import { makeRain } from './island.js';
 
 export function makeFilm({ person, animate, weld, tone, rumble, play, env }) {
@@ -77,9 +77,13 @@ export function makeFilm({ person, animate, weld, tone, rumble, play, env }) {
   for (const [x, z] of [[-2.2, -4], [2.1, -9], [-2, -12]]) add(new THREE.CylinderGeometry(0.4, 0.4, 0.9, 16), MAT.crate, x, 0.45, z, below);
   const lamps = [-2, -8, -14].map((z) => { add(new THREE.SphereGeometry(0.16, 12, 10), MAT.lamp, 0, 3.75, z, below); const l = new THREE.PointLight(0xffc27a, 9, 14, 1.5); l.position.set(0, 3.4, z); below.add(l); return l; });
   const flood = add(new THREE.PlaneGeometry(5.7, 22).rotateX(-Math.PI / 2), std({ color: 0x1d6c74, transparent: true, opacity: 0.78, roughness: 0.08, metalness: 0.4 }), 0, 0, -6, below);
-  const drops = 900, jet = new Float32Array(drops * 3), seeds = Array.from({ length: drops }, () => [Math.random(), Math.random() - 0.5, Math.random() - 0.5]);
-  const jg = new THREE.BufferGeometry(); jg.setAttribute('position', new THREE.BufferAttribute(jet, 3));
-  const spray = new THREE.Points(jg, new THREE.PointsMaterial({ color: 0xbfeaf2, size: 0.12, transparent: true, opacity: 0.85 })); spray.frustumCulled = false; below.add(spray);
+  // two breaches in the passage walls, pouring onto the deck
+  const jets = [[-2.84, -4.5, 1, 2.3, 1.7], [2.84, -10, -1, 2.6, 1.3]].map(([x, z, face, top, reach]) => {
+    const p = makePour(); p.mesh.position.set(x, 0, z); p.mesh.rotation.y = face * Math.PI / 2; p.u.reach.value = reach; below.add(p.mesh);
+    return { ...p, top, hit: x + face * (reach + 0.04), z };
+  });
+  const spray = makeSpray(500); below.add(spray.points);
+  let splashIn = 0, last = 0;
 
   /* distress rockets */
   const flares = Array.from({ length: 3 }, (_, n) => {
@@ -129,11 +133,12 @@ export function makeFilm({ person, animate, weld, tone, rumble, play, env }) {
     { len: 6, run(u, k, cam) {
       aim(cam, 0.9 - k * 0.8, 300 + 2.1 - k * 0.25, 4.4 - k * 2, -0.5, 300 + 1.1, -9);
       flood.position.y = 0.05 + k * 1.15 + Math.sin(u * 5) * 0.025;
-      for (let i = 0; i < drops; i++) {
-        const [q, a, b] = seeds[i], age = (q + u * 1.4) % 1;
-        jet.set([-2.85 + age * 4.6 + a * age, 2.1 + a * 0.5 - age * age * 2.4 + b * age, -4.5 + b * 1.6 * age], i * 3);
+      const dt = Math.max(0, Math.min(0.1, u - last)); last = u;
+      for (const p of jets) {
+        p.set(p.top, flood.position.y); p.u.time.value = u; p.u.spread.value = 1 + u * 0.9;
       }
-      jg.attributes.position.needsUpdate = true;
+      if ((splashIn -= dt) < 0) { splashIn = 0.07; for (const p of jets) spray.burst(p.hit, flood.position.y, p.z, 6, 0.9); }
+      spray.step(dt, null, 0, 0, flood.position.y);
       lamps.forEach((l, i) => (l.intensity = Math.sin(u * 23 + i * 2) > 0.75 ? 2 : 9));
       cue('pour', () => tone(120, 5, 'sawtooth', 0.12, 60));
     } },

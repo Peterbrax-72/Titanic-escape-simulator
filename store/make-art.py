@@ -78,5 +78,17 @@ for name, (w, h) in {'StoreLogo': (50, 50), 'Square44x44Logo': (44, 44), 'Square
 for px in (16, 24, 32, 48, 256):
     art(px, px).save(f'store/assets/Square44x44Logo.targetsize-{px}_altform-unplated.png')
 art(1080, 1080, True).save('store/listing/box-art-1080x1080.png')
-art(1440, 2160, True).save('store/listing/poster-1440x2160.png')
-art(1920, 1080, True).save('store/listing/hero-1920x1080.png')
+# the poster is taller than it is wide: keep the whole ship and give it more sky
+poster = Image.new('RGB', (1440, 2160), NIGHT)
+whole = scene(1550).crop((100, 0, 1540, 1550))
+fade = Image.new('L', whole.size, 255)
+for y in range(240):
+    ImageDraw.Draw(fade).line([(0, y), (1440, y)], fill=int(255 * y / 240))
+poster.paste(whole, (0, 610), fade)
+pen = ImageDraw.Draw(poster)
+for i, (line, px) in enumerate((('TITANIC', 210), ('ESCAPE SURVIVAL', 105))):
+    pen.text((720, 170 + i * 250), line, font=font(px), fill=BRASS, anchor='ma', stroke_width=6, stroke_fill=HULL)
+poster.save('store/listing/poster-1440x2160.png')
+# Microsoft asks for no lettering on the wide art
+art(1920, 1080).save('store/listing/hero-1920x1080.png')
+art(300, 300).save('store/listing/app-tile-icon-300x300.png')
