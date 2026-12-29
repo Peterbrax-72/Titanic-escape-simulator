@@ -31,7 +31,9 @@ export function makeSky() {
         morning += vec3(1.,.5,.2)*pow(s,6.)*.45 + vec3(1.,.86,.6)*pow(s,90.) + smoothstep(.9993,.9996,s)*vec3(4.,3.,1.8);
         float wisp = smoothstep(.48,.82, cl)*smoothstep(0.,.08,h);
         morning = mix(morning, mix(vec3(.55,.35,.38), vec3(1.,.82,.66), cl2), wisp*.75);
-        gl_FragColor = vec4(mix(night, morning, dawn), 1.);
+        // below the horizon is deep water, so nothing pale shows up through the sea
+        vec3 deepSea = mix(vec3(.004,.012,.022), vec3(.012,.07,.1), dawn);
+        gl_FragColor = vec4(mix(mix(night, morning, dawn), deepSea, smoothstep(0.,.12,-n.y)), 1.);
         #include <colorspace_fragment>
       }`,
   }));
@@ -40,17 +42,25 @@ export function makeSky() {
 }
 
 /* ---------- spray thrown off a bow ---------- */
-export function makeSpray(count = 260) {
+export function makeSpray(count = 700) {
   const pos = new Float32Array(count * 3).fill(-99), vel = new Float32Array(count * 3), life = new Float32Array(count);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const dot = document.createElement('canvas'); dot.width = dot.height = 32;
   const c = dot.getContext('2d'), fade = c.createRadialGradient(16, 16, 1, 16, 16, 15);
   fade.addColorStop(0, 'rgba(255,255,255,1)'); fade.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = fade; c.fillRect(0, 0, 32, 32);
-  const points = new THREE.Points(g, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dot), color: 0xbcd4e4, size: 0.2, transparent: true, opacity: 0.55, depthWrite: false }));
+  const points = new THREE.Points(g, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dot), color: 0xbcd4e4, size: 0.12, transparent: true, opacity: 0.6, depthWrite: false }));
   points.frustumCulled = false;
   let next = 0, owed = 0;
+  const put = (x, y, z, vx, vy, vz) => { const i = next = (next + 1) % count; pos.set([x, y, z], i * 3); vel.set([vx, vy, vz], i * 3); life[i] = 0.9; };
   return {
     points,
+    // a splash: a crown of drops thrown up and out
+    burst(x, y, z, n, power) {
+      for (let k = 0; k < n; k++) {
+        const a = Math.random() * 6.28, out = (0.3 + Math.random() * 0.9) * power;
+        put(x + Math.cos(a) * 0.15, y + 0.05, z + Math.sin(a) * 0.15, Math.cos(a) * out, (0.6 + Math.random() * 1.8) * power, Math.sin(a) * out);
+      }
+    },
     // from: the boat, or null when nothing is moving fast enough to throw water
     step(dt, from, yaw, speed, level) {
       if (from) for (owed += dt * Math.abs(speed) * 26; owed >= 1; owed--) {
@@ -68,4 +78,32 @@ export function makeSpray(count = 260) {
       g.attributes.position.needsUpdate = true;
     },
   };
+}
+
+/* ---------- sea water pouring in through the hull ---------- */
+export function makePour() {
+  const u = { time: { value: 0 }, top: { value: 2.6 }, bottom: { value: 0 } };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 8, 28), new THREE.ShaderMaterial({
+    uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `uniform float time, top, bottom; varying vec2 q;
+      void main(){ q = uv; float t = 1. - uv.y;
+        float wobble = sin(t*9. - time*7. + uv.x*5.)*.035*t;
+        vec3 p = vec3((uv.x-.5)*(.85 + t*.7), mix(top, bottom, t*(.35 + .65*t)), t*(1.25 - .3*t) + wobble + .04);
+        gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
+    fragmentShader: `uniform float time; varying vec2 q;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
+      void main(){
+        float t = 1. - q.y;
+        float s = noise(vec2(q.x*14., q.y*3.5 + time*5.))*.6 + noise(vec2(q.x*31., q.y*9. + time*11.))*.4;
+        float edge = smoothstep(0.,.22,q.x)*smoothstep(1.,.78,q.x);
+        float froth = smoothstep(.55,1.,t);
+        vec3 c = mix(vec3(.2,.42,.48), vec3(.85,.93,.96), smoothstep(.45,.8,s) + froth*.45);
+        gl_FragColor = vec4(c, edge*(.3 + .5*s + froth*.2));
+        #include <colorspace_fragment>
+      }`,
+  }));
+  m.frustumCulled = false;
+  return { mesh: m, u };
 }

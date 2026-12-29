@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { person, animate, weld } from './people.js';
-import { makeSky, makeSpray } from './sky.js';
+import { makeSky, makeSpray, makePour } from './sky.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -13,7 +13,7 @@ import { VOICES, LINES, WHO } from './voices.js';
 import { makeFilm } from './film.js';
 import { MISSIONS, CHOICES, fresh, clone, ending } from './story.js';
 import { makeRain, buildIsland, rescueShip } from './island.js';
-import { rnd, std, MAT, water, waterU, makeFan, reseed } from './kit.js';
+import { rnd, std, MAT, water, waterU, addRipple, makeFan, reseed } from './kit.js';
 
 const $ = (id) => document.getElementById(id);
 const RATES = { easy: 0.007, normal: 0.011, hard: 0.017 };
@@ -376,7 +376,10 @@ let debris = [], lifts = [], npcs = [], escalators = [], L, level = 0, world, so
 const P = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, warmth: 100, breath: 100, stamina: 100, key: false, belt: false, driving: false };
 const G = { state: 'menu', t: 0, water: -1, rate: RATES.normal, step: 0, saved: 0 };
 
+// off the island the beach carries on down into the sea
+const seabed = (out) => (out < 1.5 ? -0.2 * out : out < 5.5 ? -0.3 - (out - 1.5) * 0.2375 : Math.max(-2.6, -1.25 - (out - 5.5) * 0.25));
 function floorAt(x, z) {
+  if (L.island) { const out = Math.max(-x, x - L.w, -z, z - L.d); if (out > 0) return seabed(out); }
   for (const l of lifts) if (x >= l.x && x <= l.x + l.w && z >= l.z && z <= l.z + l.d) return l.y;
   for (const s of [...L.stairs, ...(L.escalators || [])]) if (x >= s.x && x <= s.x + s.w && z >= s.z && z <= s.z + s.d) return s.from + (s.to - s.from) * (s.z + s.d - z) / s.d;
   for (const p of L.platforms) if (x >= p.x && x <= p.x + p.w && z >= p.z && z <= p.z + p.d) return p.h;
@@ -384,7 +387,8 @@ function floorAt(x, z) {
 }
 // a solid only blocks someone whose feet are within its height range
 function solid(x, z, y, R = 0.35) {
-  if (x < R || z < R || x > L.w - R || z > L.d - R) return true;
+  const sea = L.island ? 13 : 0;
+  if (x < R - sea || z < R - sea || x > L.w - R + sea || z > L.d - R + sea) return true;
   for (const s of solids) if (!s.off && x > s.x - R && x < s.x + s.w + R && z > s.z - R && z < s.z + s.d + R && y > s.y0 - 1 && y < s.y1 - 0.2) return true;
   return false;
 }
@@ -398,7 +402,7 @@ function support(x, z, y) {
 // on foot: you may hop up or climb down from an object, but never over a balcony edge
 // a high enough jump carries you over a guard rail
 const vaulting = () => !P.ground && P.y - floorAt(P.x, P.z) > 0.7;
-const offShip = (x, z) => !L.sea && x < 0.35 || z < 0.35 || x > L.w - 0.35 || z > L.d - 0.35;
+const offShip = (x, z) => !L.sea && !L.island && (x < 0.35 || z < 0.35 || x > L.w - 0.35 || z > L.d - 0.35);
 const canWalk = (x, z) => (L.sky && offShip(x, z) && (vaulting() || offShip(P.x, P.z))) || !solid(x, z, P.y) && floorAt(x, z) <= P.y + 0.45 && (vaulting() || floorAt(x, z) >= floorAt(P.x, P.z) - 0.45)
   && !people.some((p) => p.state === 'waiting' && !p.down && Math.abs(p.y - P.y) < 1 && Math.hypot(p.x - x, p.z - z) < 0.55 && Math.hypot(p.x - x, p.z - z) < Math.hypot(p.x - P.x, p.z - P.z));
 // the four-wheeler is long, so its nose, middle and tail are all tested
@@ -641,7 +645,7 @@ function lurch() {
   }
 }
 function chaos(dt) {
-  if (L.sea) { alarmLight.intensity = 0; return; }
+  if (L.sea || L.island) { alarmLight.intensity = 0; return; }
   if ((joltIn -= dt) < 0) { joltIn = 28 + Math.random() * 20; lurch(); }
   jolt = Math.max(0, jolt - dt);
   const now = Math.floor(G.t / 60);
@@ -686,7 +690,7 @@ function chaos(dt) {
   for (const o of planks) {
     if (o.done) continue;
     o.v += 14 * dt; o.m.position.y -= o.v * dt; o.m.rotation.x += o.spin * dt; o.m.rotation.z += o.spin * 0.5 * dt;
-    if (o.m.position.y <= o.floor + 0.06) { o.done = true; o.m.position.y = o.floor + 0.06; o.m.rotation.set(0, o.m.rotation.y, 0); tone(90, 0.2, 'triangle', 0.3, 40); }
+    if (o.m.position.y <= o.floor + 0.06) { o.done = true; if (G.water > o.floor) { splash(o.m.position.x, o.m.position.z, 45, 1.5); splashSound(0.3, 0.6); } o.m.position.y = o.floor + 0.06; o.m.rotation.set(0, o.m.rotation.y, 0); tone(90, 0.2, 'triangle', 0.3, 40); }
   }
   if (sparks) {
     const a = sparks.geometry.attributes.position.array, v = sparks.userData.v;
@@ -922,10 +926,25 @@ function buildSea() {
   }
   part(box(4, 0.3, 10, 0, 0, 0), MAT.wood, mid, 0.6, 8, world);
   for (const x of [-1.8, 1.8]) for (const z of [4, 12.5]) { part(cyl(0.1, 0.1, 3, 0, 0, 0, 8), MAT.dark, mid + x, 1.5, z, world); part(new THREE.SphereGeometry(0.25, 10, 8), MAT.lamp, mid + x, 3.1, z, world); lamps.push(new THREE.Vector3(mid + x, 3.1, z)); }
-  const ship = new THREE.Group(); ship.position.set(mid + 10, -2, L.d + 45); ship.rotation.set(0.16, 0.4, 0.08); world.add(ship);
-  part(box(60, 9, 12, 0, 0, 0), MAT.dark, 0, 2, 0, ship);
-  for (let i = -3; i <= 0.5; i++) part(cyl(2, 2, 9, 0, 0, 0, 16), MAT.buff, i * 11 + 16, 10, 0, ship);
-  for (let x = -28; x < 28; x += 2.2) part(box(0.5, 0.5, 0.1, 0, 0, 0), MAT.lamp, x, 3, -6.1, ship);
+  // the Meridian lies right behind you, going down, with your boat still on its ropes
+  const ship = new THREE.Group(); ship.position.set(mid, 0, 258); ship.rotation.z = -0.025; world.add(ship);
+  const hull = (depth, deep, y, mat) => {
+    const s = new THREE.Shape(); s.moveTo(-34, 0); s.quadraticCurveTo(-30, depth, -18, depth); s.lineTo(22, depth); s.quadraticCurveTo(34, depth * 0.8, 40, 0);
+    s.quadraticCurveTo(34, -depth * 0.8, 22, -depth); s.lineTo(-18, -depth); s.quadraticCurveTo(-30, -depth, -34, 0);
+    part(new THREE.ExtrudeGeometry(s, { depth: deep, bevelEnabled: false, curveSegments: 10 }).rotateX(-Math.PI / 2), mat, 0, y, 0, ship);
+  };
+  const port = new THREE.MeshBasicMaterial({ color: 0xd9a95c });
+  hull(6, 3.6, -3, MAT.red); hull(6.05, 5.4, 0.6, MAT.dark); hull(6.1, 0.3, 6, MAT.white);
+  part(box(46, 2.4, 8.4, 0, 0, 0), MAT.white, 0, 7.5, 0, ship); part(box(40, 0.3, 9, 0, 0, 0), MAT.dark, 0, 8.8, 0, ship);
+  for (const x of [-15, -4, 7, 18]) { part(cyl(1.7, 1.9, 7, 0, 0, 0, 20), MAT.buff, x, 12.4, 0, ship); part(cyl(1.75, 1.75, 1.5, 0, 0, 0, 20), MAT.dark, x, 16.6, 0, ship); }
+  for (let x = -26; x < 26; x += 1.6) for (const [y, z] of [[2.4, -6.14], [4.4, -6.14], [7.6, -4.24]]) if (Math.abs(x) < 22 || y < 7) part(box(0.32, 0.38, 0.08, 0, 0, 0), port, x, y, z, ship);
+  solids.push({ x: mid - 33, z: 252, w: 70, d: 12, y0: -5, y1: 99 });
+  // two falls run from the davits down to the boat
+  const ropes = [-2.6, 2.4].map((dz) => {
+    part(box(0.25, 0.25, 4.4, 0, 0, 0), MAT.dark, quad.x, 7.4, quad.z + dz + 2.2, world);
+    return part(cyl(0.035, 0.035, 1, 0, 0, 0, 6), MAT.crate, quad.x, 4, quad.z + dz, world);
+  });
+  lowering = { t: 0, ropes };
   // the rescued ride with you, up to eight in your boat
   const styles = ['woman', 'child', 'oldman', 'man', 'woman', 'crew', 'child', 'man'];
   for (let i = 0; i < Math.min(8, G.saved); i++) {
@@ -1101,6 +1120,7 @@ function buildLevel(n) {
   for (const r of L.rides || []) addRide(...r);
   for (const r of rides) { quad = r; placeQuad(); }
   quad = rides[0] || null; if (quad) seats = quad.seats;
+  lowering = null;
   if (L.sea) buildSea();
   isle = L.island ? buildIsland(L, world, block) : null;
   buildExtras();
@@ -1393,7 +1413,7 @@ const say = (text, s = 3) => { $('msg').textContent = text; msgT = s; };
 // the story and the controls arrive one caption at a time once the game is running
 const INTRO = [
   ['You are Rowan Hale, junior crew of the SS Meridian. She has been rammed in the storm.', 5],
-  ['Move with the arrow keys. Look with the mouse. Shift runs. Space jumps, even over guard rails.', 5],
+  ['Move with the arrow keys. Look with the mouse. Hold Shift to sprint. Space jumps, even over guard rails.', 5],
   ['Follow the green light and the arrow to your next goal.', 4.5],
   ['Press E at the motorbike to ride it. It saves the long walk.', 4.5],
   ['E opens doors, boards vehicles and helps people. Keys and floats are picked up as you walk over them.', 6],
@@ -1584,6 +1604,8 @@ function placeCamera(dt) {
     const ahead = P.driving && !quad.boat ? -quad.seat.at[1] : 0;
     return camera.position.set(P.x - Math.sin(quad?.yaw ?? 0) * ahead, head, P.z - Math.cos(quad?.yaw ?? 0) * ahead);
   }
+  // watch the boat go down the ship's side
+  if (lowering) { camera.position.set(P.x - 11 - lowering.t * 0.5, 5.2, P.z - 9); camera.lookAt(P.x, 3.2, P.z + 3); me.g.visible = true; return; }
   if (view === 3) { camera.position.set(P.x, P.y + 16, P.z + 6); camera.rotation.set(-Math.atan2(15, 6), 0, 0); return; }
   const way = view === 1 ? 1 : -1, pitch = clamp(P.pitch * way - 0.25, -0.8, 0.45);
   const yaw = view === 1 ? P.yaw : P.yaw + Math.PI;
@@ -1593,7 +1615,7 @@ function placeCamera(dt) {
   while (d < far && !solid(P.x + dir.x * (d + 0.3), P.z + dir.z * (d + 0.3), P.y, 0.1)) d += 0.1;
   camDist += (d - camDist) * (d < camDist ? 1 : Math.min(1, dt * 6));
   const x = P.x + dir.x * camDist, z = P.z + dir.z * camDist;
-  camera.position.set(x, Math.max(G.water + 0.2, floorAt(x, z) + 0.6, Math.min(L.sky ? head + 4 : L.h - 0.4, head + dir.y * camDist)), z);
+  camera.position.set(x, Math.max(G.water + (!P.driving && G.water - P.y > 1.2 && L.sky ? 1.4 : 0.2), floorAt(x, z) + 0.6, Math.min(L.sky ? head + 4 : L.h - 0.4, head + dir.y * camDist)), z);
   camera.lookAt(P.x, head - 0.1, P.z);
 }
 function placeQuad() {
@@ -1606,6 +1628,10 @@ function placeQuad() {
 
 /* ---------- input ---------- */
 const keys = {};
+let winded = false, tapRun = false, tapped = 0;
+// tapping forward twice and holding it sprints, as well as Shift
+addEventListener('keydown', (e) => { if (e.code === 'ArrowUp' && !e.repeat) { tapRun = performance.now() - tapped < 320; tapped = performance.now(); } });
+addEventListener('keyup', (e) => { if (e.code === 'ArrowUp') tapRun = false; });
 addEventListener('keydown', (e) => {
   keys[e.code] = true; device(false);
   if (G.state === 'play' && /^(Arrow|Space)/.test(e.code)) e.preventDefault();
@@ -1720,7 +1746,7 @@ function settings(body) {
     ],
     () => {
       const pad = gamepad(true), table = el('dl', undefined, 'layout');
-      for (const [a, b] of [['Left stick', 'Walk, or steer'], ['Right stick', 'Look around'], ['RT / LT', 'Drive / reverse'], ['A', 'Jump, climb, brake'], ['X', 'Doors, vehicles, people'], ['B', 'Whistle'], ['Y', 'Camera'], ['RB', 'Horn'], ['LB or L3', 'Run'], ['Start', 'Pause']]) table.append(el('dt', a), el('dd', b));
+      for (const [a, b] of [['Left stick', 'Walk, or steer'], ['Right stick', 'Look around'], ['RT / LT', 'Drive / reverse'], ['A', 'Jump, climb, brake'], ['X', 'Doors, vehicles, people'], ['B', 'Whistle'], ['Y', 'Camera'], ['RB', 'Horn'], ['LB or L3', 'Sprint'], ['Start', 'Pause']]) table.append(el('dt', a), el('dd', b));
       return [
         el('p', pad ? `Connected: ${pad.id.replace(/\s*\(.*\)\s*/, '') || 'gamepad'}` : 'No controller found. Plug one in and press any button on it.', 'status'),
         toggle('Use controller', 'padOn'),
@@ -1779,7 +1805,7 @@ function drawMenu() {
     settings(body);
   } else if (id === 'controls') {
     const table = el('dl');
-    for (const [a, b] of [['↑ ↓', 'Walk or drive forward and back'], ['← →', 'Turn, or steer a vehicle'], ['Mouse', 'Look around'], ['Shift', 'Run'], ['Space', 'Jump, climb rails, brake'], ['E', 'Doors, vehicles, people, lever'], ['Q', 'Whistle your group to you'], ['H', 'Horn'], ['C', 'Change camera'], ['Esc or P', 'Pause'], ['F11', 'Full screen']]) table.append(el('dt', a), el('dd', b));
+    for (const [a, b] of [['↑ ↓', 'Walk or drive forward and back'], ['← →', 'Turn, or steer a vehicle'], ['Mouse', 'Look around'], ['Shift', 'Sprint (or tap ↑ twice)'], ['Space', 'Jump, climb rails, brake'], ['E', 'Doors, vehicles, people, lever'], ['Q', 'Whistle your group to you'], ['H', 'Horn'], ['C', 'Change camera'], ['Esc or P', 'Pause'], ['F11', 'Full screen']]) table.append(el('dt', a), el('dd', b));
     body.append(table);
   } else if (id !== 'start') body.append(el('p', { deck: 'Start this deck again. Progress on it is lost.', new: 'Begin the whole voyage again from E Deck.', title: 'Go back to the title screen. This run is not saved.', quit: 'Close the game. This run is not saved.' }[id]));
   const back = titled ? '' : padInUse ? ' · B resume' : ' · Esc resume';
@@ -1882,7 +1908,7 @@ function drawMap(spot, map = miniMap, W = 200, H = 128) {
 let creak = 8, beat = 0, stepT = 0;
 const spotV = new THREE.Vector3();
 function update(dt) {
-  G.t += dt; if (!L.sea) G.water += G.rate * (L.rise ?? 1) * dt;
+  G.t += dt; if (!L.sea && !L.island) G.water += G.rate * (L.rise ?? 1) * dt;
   if (!P.driving) P.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2.2 * dt;
   P.yaw -= stick.rx * 2.8 * opts.stick / 100 * dt;
   P.pitch = clamp(P.pitch - stick.ry * 2 * opts.stick / 100 * (opts.invert ? -1 : 1) * dt, -1.3, 1.3);
@@ -1916,14 +1942,23 @@ function update(dt) {
     quad.body.rotation.x += ((quad.v - old) / Math.max(dt, 0.001) * 0.006 - quad.body.rotation.x) * Math.min(1, dt * 6);
     quad.body.position.y = Math.sin(G.t * 38) * (Math.min(Math.abs(quad.v), 8) * 0.0016 + quad.shake * 0.12);
     placeQuad();
+    if (lowering && quad.boat) {
+      const k = Math.min(1, lowering.t / LOWER), h = 5.6 * (1 - k * k * (3 - 2 * k)), before = lowering.t;
+      lowering.t += dt; quad.v = 0;
+      quad.g.position.y += h; P.y += h; quad.body.rotation.z += Math.sin(G.t * 2.3) * 0.05 * (1 - k);
+      for (const r of lowering.ropes) { const top = 7.4, low = quad.g.position.y + 0.9; r.scale.y = Math.max(0.01, top - low); r.position.y = (top + low) / 2; r.visible = k < 1; }
+      if (before === 0) tone(90, 2.8, 'sawtooth', 0.12, 55);
+      if (lowering.t >= LOWER) { lowering.ropes.forEach((r) => (r.visible = false)); for (let i = -3; i <= 3; i++) for (const side of [-1.4, 1.4]) splash(quad.x + side, quad.z + i * 0.9, 16, 1.6); splashSound(0.6, 1); rumble(0.7, 350); lowering = null; }
+    }
     for (const w of quad.wheels) w.rotation.x -= quad.v * dt / quad.wr;
     for (const w of quad.steer) w.rotation.y = quad.angle;
     if (stalled) say('The engine is flooded. Get off and climb.', 1);
   } else {
     moving = !!(f || s);
-    run = moving && (keys.ShiftLeft || keys.ShiftRight || stick.run) && P.stamina > 1;
+    if (P.stamina < 1) winded = true; else if (P.stamina > 25) winded = false;
+    run = moving && f >= 0 && (keys.ShiftLeft || keys.ShiftRight || stick.run || tapRun) && !winded;
     const wade = depth > 1.1 ? (P.belt ? 0.75 : 0.55) : depth > 0.35 ? 0.75 : 1;
-    const sp = (run ? 7 : 4.2) * wade * dt / Math.max(1, Math.hypot(f, s));
+    const sp = (run ? 8.6 : 4.2) * wade * dt / Math.max(1, Math.hypot(f, s));
     const ease = Math.min(1, dt * (P.ground ? 16 : 3));
     P.vx += ((-Math.sin(P.yaw) * f + Math.cos(P.yaw) * s) * sp / dt - P.vx) * ease; P.vz += ((-Math.cos(P.yaw) * f - Math.sin(P.yaw) * s) * sp / dt - P.vz) * ease;
     const dx = P.vx * dt, dz = P.vz * dt;
@@ -1932,7 +1967,7 @@ function update(dt) {
     stepT -= dt;
     if (moving && P.ground && stepT < 0) { stepT = run ? 0.3 : 0.45; tone(depth > 0.1 ? 320 : 95, 0.09, depth > 0.1 ? 'sine' : 'triangle', 0.08, depth > 0.1 ? 90 : 60); }
   }
-  P.stamina = clamp(P.stamina + (run ? -18 : 14) * dt, 0, 100);
+  P.stamina = clamp(P.stamina + (run ? -15 : 16) * dt, 0, 100);
   if (!P.driving) {
     const floor = L.sky && offShip(P.x, P.z) ? -30 : support(P.x, P.z, P.y);
     if (jumping && P.ground && G.water - floor <= 1.35 && !P.jumpHeld) { P.vy = G.water - floor > 0.5 ? 4.6 : 6.2; P.ground = false; tone(180, 0.15, 'sine', 0.12, 320); }
@@ -1946,20 +1981,21 @@ function update(dt) {
     if (P.y <= floor) P.ground = true;
   }
   depth = G.water - P.y;
-  if (P.y < -1.5) return end(false, 'You went over the rail into the freezing sea.');
+  if (P.y < -1.5 && !L.island) return end(false, 'You went over the rail into the freezing sea.');
 
   let want = 1.65 + (moving ? Math.sin(G.t * (run ? 13 : 9)) * 0.04 : 0);
-  if (depth > 1.35 && !P.driving) want = Math.min(3.2, Math.max(want, P.belt ? depth + 0.28 : jumping && P.stamina > 0 ? depth + 0.15 : 0));
-  if (jumping && depth > 1.35 && !P.belt) P.stamina = Math.max(0, P.stamina - 30 * dt);
+  if (depth > 1.35 && !P.driving) want = Math.min(3.2, Math.max(want, P.belt || L.island ? depth + 0.28 : jumping && P.stamina > 0 ? depth + 0.15 : 0));
+  if (jumping && depth > 1.35 && !P.belt && !L.island) P.stamina = Math.max(0, P.stamina - 30 * dt);
   eye += (want - eye) * Math.min(1, dt * 8);
   const under = depth > eye;
   P.breath = clamp(P.breath + (under ? -9 : 30) * dt, 0, 100);
-  P.warmth -= (depth > 0.2 ? Math.min(depth, 1.6) * (P.belt ? 0.8 : 1.5) : 0) * dt;
+  P.warmth -= (depth > 0.2 && !L.island ? Math.min(depth, 1.6) * (P.belt ? 0.8 : 1.5) : 0) * dt;
 
   me.g.position.set(P.x, P.driving ? P.y + (quad.boat ? 0.35 : 0.12) : P.y + Math.max(0, eye - 1.65), P.z);
   me.g.rotation.x = 0;
   me.g.rotation.y = P.driving ? quad.yaw : P.yaw; lifebelt.visible = P.belt;
   if (!P.driving) me.g.rotation.set(0, P.yaw, 0);
+  sprinting = run && !P.driving; moved = moving;
   animate(me, dt, moving, P.driving);
   if (P.driving && !quad.boat) ride(me, quad);
   if (!P.driving && depth > 1.2) {
@@ -2037,7 +2073,7 @@ function update(dt) {
   const flicker = !L.sky && G.t > 40 && Math.sin(G.t * 3.1) * Math.sin(G.t * 7.7) > 0.85 ? 0.4 : 1;
   pool.forEach((l, i) => { l.intensity = near[i] ? 20 * flicker * (jolt > 0 && Math.random() < 0.45 ? 0.15 : 1) : 0; if (near[i]) l.position.copy(near[i]); });
 
-  if ((creak -= dt) < 0) { creak = 25 + Math.random() * 20; tone(60 + Math.random() * 40, 1.8, 'sawtooth', 0.06, 35); }
+  if (!L.island && (creak -= dt) < 0) { creak = 25 + Math.random() * 20; tone(60 + Math.random() * 40, 1.8, 'sawtooth', 0.06, 35); }
   if ((P.warmth < 30 || P.breath < 40) && (beat -= dt) < 0) { beat = 0.8; tone(55, 0.15, 'sine', 0.5, 35); }
   if (rush) rush.gain.value = under ? 1.2 : 0.12 + clamp(depth / 2, 0, 1) * 0.6;
 
@@ -2048,7 +2084,7 @@ function update(dt) {
     beacon.position.set(spot.x, spot.y + 7, spot.z);
     const dx = spot.x - P.x, dz = spot.z - P.z;
     $('arrow').style.transform = `rotate(${Math.atan2(dx * Math.cos(P.yaw) - dz * Math.sin(P.yaw), -dx * Math.sin(P.yaw) - dz * Math.cos(P.yaw))}rad)`;
-    $('dist').textContent = Math.round(Math.hypot(dx, dz)) + ' m' + (spot.y - P.y > 1 ? ' · upstairs' : '');
+    $('dist').textContent = Math.round(Math.hypot(dx, dz)) + ' m' + (spot.y - P.y > 1 && !L.island ? ' · upstairs' : '');
   }
   const t = target(), use = $('use');
   if (t && !t.quiet) spotV.set(t.x, t.y + 1.45, t.z).project(camera);
@@ -2057,7 +2093,7 @@ function update(dt) {
     use.style.left = clamp((spotV.x + 1) * 50, 12, 88) + '%'; use.style.top = clamp((1 - spotV.y) * 50, 24, 76) + '%';
     $('useName').textContent = t.name; $('useAct').textContent = t.act;
   }
-  $('prompt').textContent = depth > 1.35 && !P.belt ? `Hold ${padInUse ? 'A' : 'Space'} to tread water` : '';
+  $('prompt').textContent = depth > 1.35 && !P.belt && !L.island ? `Hold ${padInUse ? 'A' : 'Space'} to tread water` : '';
 
   if (depth > 0.15) speak('water', 1e9);
   if (under && P.breath < 45) speak('air', 20);
@@ -2124,6 +2160,62 @@ addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.mo
 
 const rain = makeRain(1600, 46); scene.add(rain);
 let flashIn = 5, flash = 0;
+const LOWER = 3.6;
+let lowering = null, sprinting = false, moved = false, wet = false, ringIn = 0, wakeIn = 0, rainIn = 0, pours = [], pourLevel = null;
+let hiss = null;
+function splashSound(vol, dur) {
+  if (!ac) return;
+  if (!hiss) { hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const src = ac.createBufferSource(), band = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime;
+  src.buffer = hiss; band.type = 'bandpass'; band.Q.value = 0.8; band.frequency.setValueAtTime(1800, t); band.frequency.exponentialRampToValueAtTime(350, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(band).connect(g).connect(ambBus); src.start(t, Math.random() * 0.4, dur);
+}
+function splash(x, z, n, power) {
+  spray.burst(x, G.water, z, n, power); addRipple(x, z, Math.min(1.4, 0.4 + power * 0.4));
+}
+function buildPours() {
+  pours = []; pourLevel = L;
+  if (L.sky) return;
+  for (const [x, z, turn] of [[L.w * 0.22, 0.02, 0], [L.w * 0.52, L.d - 0.02, Math.PI], [L.w * 0.8, 0.02, 0]]) {
+    const p = makePour(); p.mesh.position.set(x, 0, z); p.mesh.rotation.y = turn; world.add(p.mesh);
+    pours.push({ ...p, x, z: z + (turn ? -0.98 : 0.98), in: 0 });
+  }
+}
+function splashes(dt) {
+  if (!L || film) return;
+  if (pourLevel !== L) buildPours();
+  for (const p of pours) {
+    const floor = floorAt(p.x, p.z), base = Math.max(floor, G.water);
+    p.mesh.visible = base < 2.3; p.u.bottom.value = base; p.u.time.value = performance.now() / 1000;
+    if (p.mesh.visible && (p.in -= dt) < 0) {
+      p.in = 0.09;
+      spray.burst(p.x, base, p.z, 4, 0.7);
+      if (G.water > floor && Math.random() < 0.6) addRipple(p.x + (Math.random() - 0.5) * 0.6, p.z, 0.8);
+    }
+  }
+  if (G.state !== 'play') return;
+  // you: a splash going in, rings as you wade or swim
+  const depth = G.water - P.y, inside = !P.driving && depth > 0.04 && P.y < G.water;
+  if (inside && !wet) { const hard = P.vy < -2 || !P.ground; splash(P.x, P.z, hard ? 70 : 22, hard ? 1.8 : 0.9); splashSound(hard ? 0.5 : 0.2, hard ? 0.7 : 0.35); }
+  wet = inside;
+  if (inside && depth < 2.6 && (ringIn -= dt) < 0) {
+    ringIn = moved ? (sprinting ? 0.11 : 0.2) : 0.8;
+    addRipple(P.x, P.z, moved ? 0.9 : 0.35);
+    if (moved) { spray.burst(P.x, G.water, P.z, sprinting ? 14 : 4, sprinting ? 1.1 : 0.6); if (sprinting || Math.random() < 0.4) splashSound(sprinting ? 0.14 : 0.05, 0.25); }
+  }
+  // the boat's wake, people in the water and anyone wading
+  if ((wakeIn -= dt) < 0) {
+    wakeIn = 0.14;
+    if (quad?.boat && P.driving && Math.abs(quad.v) > 0.5) addRipple(quad.x + Math.sin(quad.yaw) * 2.6, quad.z + Math.cos(quad.yaw) * 2.6, 1.1);
+    for (const b of rescuers) if (Math.abs(b.v) > 0.8 && Math.random() < 0.3) addRipple(b.x + Math.sin(b.yaw) * 2.6, b.z + Math.cos(b.yaw) * 2.6, 0.8);
+    const w = swimmers[Math.floor(Math.random() * swimmers.length)];
+    if (w && Math.hypot(w.x - P.x, w.z - P.z) < 45) { splash(w.x, w.z, 8, 0.6); }
+    for (const c of [...crowd, ...npcs, ...people]) if (c.y < G.water - 0.05 && Math.random() < 0.08 && Math.hypot(c.x - P.x, c.z - P.z) < 25) addRipple(c.x, c.z, 0.6);
+  }
+  // raindrops on the water around you
+  if (L.sky && !L.island) for (rainIn -= dt; rainIn < 0; rainIn += 0.06) addRipple(camera.position.x + (Math.random() - 0.5) * 22, camera.position.z + (Math.random() - 0.5) * 22, 0.3, true);
+}
 function weather(dt) {
   const storm = !film && !!L?.sky && !L.island;
   rain.visible = storm;
@@ -2148,6 +2240,12 @@ function frame(now) {
   weather(dt);
   if (G.state === 'menu') { camera.position.set(14 + Math.sin(now / 5000) * 3, 6, 24); camera.rotation.set(-0.16, -1.45 + Math.sin(now / 9000) * 0.4, 0); }
   waterU.time.value = now / 1000; if (!film) water.position.y = G.water;
+  // the sea travels with you, so there is never an edge to it
+  water.position.x = Math.round(camera.position.x / 2) * 2; water.position.z = Math.round(camera.position.z / 2) * 2;
+  // a wider view while sprinting gives the sense of speed
+  const fov = G.state === 'play' && sprinting ? 85 : 75;
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 7); camera.updateProjectionMatrix(); }
+  splashes(dt);
   if (opts.glow) composer.render(); else renderer.render(film ? film.scene : scene, camera);
   requestAnimationFrame(frame);
 }

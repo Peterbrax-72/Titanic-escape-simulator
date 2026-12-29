@@ -90,7 +90,8 @@ export function makeFilm({ person, animate, weld, tone, rumble, play, env }) {
   });
 
   const boats = [];
-  for (let i = 0; i < 4; i++) { const b = add(new THREE.CapsuleGeometry(0.9, 3, 4, 12).rotateZ(Math.PI / 2).scale(1, 0.55, 1), white, -30 + i * 17, 0.3, 16 + (i % 2) * 7); b.visible = false; boats.push(b); }
+  for (let i = 0; i < 4; i++) { const b = add(new THREE.CapsuleGeometry(0.9, 3, 4, 12).rotateZ(Math.PI / 2).scale(1, 0.55, 1), white, -30 + i * 17, 0.3, 16 + (i % 2) * 7); b.visible = false; boats.push(b);
+    for (const x of [-1.8, 1.8]) { const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 8, 5), white); rope.position.set(x, 4.4, 0); b.add(rope); } }
 
   const look = new THREE.Vector3(), once = new Set();
   const cue = (key, fn) => { if (!once.has(key)) { once.add(key); fn(); } };
@@ -138,7 +139,12 @@ export function makeFilm({ person, animate, weld, tone, rumble, play, env }) {
     } },
     { len: 8, line: 'film_cta', after: 2, text: 'Now save yourself and the rest.', run(u, k, cam) {
       ship.position.set(0, -ease(k) * 1.6, 0); hull.rotation.set(0.02, 0, -0.035 - ease(k) * 0.085); berg.visible = false;
-      boats.forEach((b, i) => { b.visible = true; b.position.z = 15 + (i % 2) * 6 + u * 0.7; });
+      boats.forEach((b, i) => {
+        // swung out close to the hull, lowered on their falls, then pulling away
+        const down = ease(Math.min(1, u / 3.6));
+        b.visible = true; b.position.set(-22 + i * 13, 0.3 + 8 * (1 - down), 7.6 + (i % 2) * 1.6 + Math.max(0, u - 3.6) * 0.8);
+        b.children.forEach((r) => (r.visible = down < 1));
+      });
       aim(cam, 66 - k * 20, 14 + k * 9, 70 - k * 6, -2, 13, 0);
       for (const f of flares) {
         const age = u - f.t; f.p.visible = age > 0 && age < 2.8;

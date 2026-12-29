@@ -60,7 +60,13 @@ const MAT = {
 
 /* ---------- water ---------- */
 // deck: 1 out on open water, 0 for the flood inside. dawn: morning sea. shore: the island's edges.
-const waterU = { time: { value: 0 }, deck: { value: 0 }, dawn: { value: 0 }, flash: { value: 0 }, shore: { value: 0 } };
+const waterU = { time: { value: 0 }, deck: { value: 0 }, dawn: { value: 0 }, flash: { value: 0 }, shore: { value: 0 }, ripples: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, -99, 0)) } };
+// rings spreading from whatever disturbs the water; the last few are kept for raindrops
+let ringNext = 0, dropNext = 0;
+function addRipple(x, z, strength, drop = false) {
+  const i = drop ? 16 + (dropNext = (dropNext + 1) % 8) : (ringNext = (ringNext + 1) % 16);
+  waterU.ripples.value[i].set(x, z, waterU.time.value, strength);
+}
 const water = new THREE.Mesh(new THREE.PlaneGeometry(500, 500, 250, 250), new THREE.ShaderMaterial({
   uniforms: waterU, transparent: true, side: THREE.DoubleSide, depthWrite: false,
   vertexShader: `uniform float time, deck, dawn; varying vec3 w; varying float crest; varying vec2 slope;
@@ -74,7 +80,7 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(500, 500, 250, 250), new TH
         float s=sin(ph); p.y += a*(s + .25*s*s - .125); slope += waves[i].xy*a*k*cos(ph)*(1.+.5*s); crest += a*s; }
       crest /= 1.27;
       w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }`,
-  fragmentShader: `uniform float time, deck, dawn, flash, shore; varying vec3 w; varying float crest; varying vec2 slope;
+  fragmentShader: `uniform float time, deck, dawn, flash, shore; uniform vec4 ripples[24]; varying vec3 w; varying float crest; varying vec2 slope;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
     float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
       return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
@@ -82,21 +88,31 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(500, 500, 250, 250), new TH
       vec2 p=w.xz; float dist=length(cameraPosition-w);
       float fine=1./(1.+dist*dist*.0012);
       vec2 r2 = vec2(noise(p*1.6+vec2(time*.7,0.)), noise(p*1.6+vec2(9.,-time*.6))) - .5;
+      vec2 ring = vec2(0.); float glint = 0.;
+      for(int i=0;i<24;i++){
+        vec4 r0 = ripples[i]; float age = time - r0.z;
+        if(age < 0. || age > 2.4) continue;
+        vec2 off = p - r0.xy; float d = length(off), front = d - age*1.5 - .15;
+        if(abs(front) > .9) continue;
+        float life = 1. - age/2.4, wave = cos(front*11.)*exp(-front*front*7.)*life*life*r0.w;
+        ring += off/(d+.001)*wave*.55; glint += max(wave,0.);
+      }
       vec3 n=normalize(vec3(
-        (cos(p.x*3.1+time*2.)*.07+cos((p.x+p.y)*5.3-time*3.)*.04+cos(p.x*.7+time)*.06+r2.x*.3*deck)*fine - slope.x, 1.,
-        (cos(p.y*2.7-time*1.7)*.07+cos((p.x-p.y)*4.7+time*2.3)*.04+r2.y*.3*deck)*fine - slope.y));
+        (cos(p.x*3.1+time*2.)*.07+cos((p.x+p.y)*5.3-time*3.)*.04+cos(p.x*.7+time)*.06+r2.x*.3*deck)*fine - slope.x - ring.x, 1.,
+        (cos(p.y*2.7-time*1.7)*.07+cos((p.x-p.y)*4.7+time*2.3)*.04+r2.y*.3*deck)*fine - slope.y - ring.y));
       vec3 v=normalize(cameraPosition-w); float f=pow(1.-clamp(abs(dot(n,v)),0.,1.),4.);
       vec3 r=reflect(-v,n); float up=clamp(abs(r.y),0.,1.);
       vec3 skyNight = mix(vec3(.022,.042,.066), vec3(.006,.014,.03), up);
-      vec3 skyDay = mix(vec3(.75,.55,.4), vec3(.15,.33,.56), smoothstep(0.,.4,up));
+      vec3 skyDay = mix(vec3(.3,.23,.2), vec3(.05,.18,.36), smoothstep(0.,.4,up));
       vec3 refl = mix(mix(vec3(.10,.27,.32), skyNight*2.2, deck), skyDay, dawn);
-      vec3 body = mix(mix(vec3(.006,.06,.07), vec3(.004,.028,.04), deck), vec3(.012,.13,.17), dawn);
+      vec3 body = mix(mix(vec3(.006,.06,.07), vec3(.004,.028,.04), deck), vec3(.008,.15,.2), dawn);
       body += max(crest,0.)*mix(vec3(.004,.04,.045), vec3(.02,.09,.1), dawn);
-      vec3 c=mix(body, refl, clamp(f*.9+.06,0.,1.));
+      vec3 c=mix(body, refl, clamp(f*mix(.9,.38,dawn)+.06,0.,1.));
       c+=vec3(1.,.75,.4)*pow(max(dot(r,normalize(vec3(.3,.8,.5))),0.),90.)*(1.-deck);
       c+=vec3(.55,.72,1.)*pow(max(dot(r,normalize(vec3(-.5,.35,-.8))),0.),220.)*deck*(1.-dawn)*.65;
-      c+=vec3(1.,.7,.4)*pow(max(dot(r,normalize(vec3(.55,.2,.82))),0.),120.)*dawn*2.5;
+      c+=vec3(1.,.7,.4)*pow(max(dot(r,normalize(vec3(.55,.2,.82))),0.),300.)*dawn*1.1;
       c+=flash*deck*f*vec3(.25,.3,.42);
+      c+=mix(vec3(.11,.18,.21), vec3(.35,.4,.4), dawn)*glint;
       // whitecaps on the steep tops
       float froth = noise(p*.9+time*.4)*.6 + noise(p*3.7-time*.7)*.4;
       float foam = smoothstep(.34,.72,crest)*smoothstep(.42,.72,froth)*deck;
@@ -111,7 +127,7 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(500, 500, 250, 250), new TH
       }
       c = mix(c, mix(vec3(.2,.27,.34), vec3(.92,.9,.85), dawn), clamp(foam,0.,1.)*.85);
       float fog=1.-exp(-pow(dist*mix(.035,.006,deck),2.));
-      c=mix(c, mix(mix(vec3(.008,.018,.03), vec3(.012,.022,.036), deck), vec3(.55,.42,.34), dawn), fog);
+      c=mix(c, mix(mix(vec3(.008,.018,.03), vec3(.012,.022,.036), deck), vec3(.34,.25,.2), dawn), fog);
       gl_FragColor=vec4(c, mix(.72+.25*f, 1., max(deck*smoothstep(3.,30.,dist), foam)) - clear*.25);
       #include <colorspace_fragment>
     }`,
@@ -140,5 +156,5 @@ function makeFan(R, blades, wall) {
   return { root, rotor, speed: wall ? 14 : 7 };
 }
 
-export { rnd, std, MAT, water, waterU, makeFan };
+export { rnd, std, MAT, water, waterU, makeFan, addRipple };
 export const reseed = () => (seed = 7);

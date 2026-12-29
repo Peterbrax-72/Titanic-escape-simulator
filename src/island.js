@@ -72,7 +72,7 @@ export function buildIsland(L, world, block) {
   put(box(L.w, 1.2, L.d), sand, L.w / 2, -0.6, L.d / 2);
   // the beach slopes away under the water on every side: dry above the line, dark and wet below
   const ring = (out, y) => [[-out, y, -out], [L.w + out, y, -out], [L.w + out, y, L.d + out], [-out, y, L.d + out]];
-  for (const [from, to, mat] of [[ring(0, 0.001), ring(1.5, -0.3), sand], [ring(1.5, -0.3), ring(5.5, -1.25), wetSand]]) {
+  for (const [from, to, mat] of [[ring(0, 0.001), ring(1.5, -0.3), sand], [ring(1.5, -0.3), ring(5.5, -1.25), wetSand], [ring(5.5, -1.25), ring(13.5, -3.1), wetSand], [ring(13.5, -3.1), ring(60, -12), wetSand]]) {
     const pts = [], uv = [];
     for (let i = 0; i < 4; i++) {
       const j = (i + 1) % 4;
