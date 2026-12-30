@@ -97,7 +97,8 @@ export function person(style) {
   }
   if (style === 'child') for (let i = 0; i < 5; i++) ball(0.045, hair, (i - 2) * 0.042, 0.215 - Math.abs(i - 2) * 0.012, -0.055, head, 1, 0.8, 1, 8, 6);
   if (style === 'oldman') { part(new THREE.CapsuleGeometry(0.016, 0.055, 3, 8).rotateZ(Math.PI / 2), hair, 0, 0.032, -0.132, head); ball(0.06, hair, 0, -0.042, -0.072, head, 1.2, 0.9, 0.7); }
-  if (lady) part(turned([[0.155, 0.12], [0.2, -0.05], [0.29, -0.3], [0.37, -0.53]], 0.86, 24), coat, 0, 0.82, 0, g).material.side = THREE.DoubleSide;
+  let skirt = null;
+  if (lady) { skirt = part(turned([[0.155, 0.12], [0.2, -0.05], [0.29, -0.3], [0.37, -0.53]], 0.86, 24), coat, 0, 0.82, 0, g); coat.side = THREE.DoubleSide; }
   if (style === 'crew') {
     part(turned([[0.14, 0], [0.165, 0.055], [0.15, 0.085], [0.001, 0.095]], 1, 22), coat, 0, 0.19, 0.008, head);
     part(new THREE.CylinderGeometry(0.11, 0.11, 0.014, 20, 1, false, Math.PI / 2, Math.PI), leather, 0, 0.19, -0.09, head);
@@ -137,11 +138,77 @@ export function person(style) {
       part(box(0.125, 0.018, 0.24, 0, 0, 0), MAT.dark, 0, -len - 0.065, -0.05, knee);
     }
     bake(knee); bake(joint);
-    limbs.push({ joint, knee, len, x, phase, leg: !arm });
+    limbs.push({ joint, knee, len, x, y, phase, leg: !arm });
   }
   bake(head); bake(torso);
   g.scale.setScalar(size);
-  return { g, torso, head, limbs, t: id * 1.7, gait: 0, pace: 0, clock: id * 2.3, habit: hero ? 0 : id % 4 };
+  return { g, torso, head, limbs, skirt, act: null, t: id * 1.7, gait: 0, pace: 0, clock: id * 2.3, habit: hero ? 0 : id % 4 };
+}
+
+/* ---------- falling, sitting on the deck and getting back up ---------- */
+// h: hip height, z: hips moved back, t: trunk (+ leans back), al/bl: left thigh and knee, ar/br: right,
+// xl/xr: arms (+ forward), el/er: elbows, head: chin (- tucks in)
+const STAND = { h: 0.82, z: 0, t: 0, al: 0, bl: -0.02, ar: 0, br: -0.02, xl: 0.04, xr: 0.04, el: 0.16, er: 0.16, head: 0 };
+const FLOOR = { h: 0.2, z: 0.2, t: 0.22, al: 2.25, bl: -1.95, ar: 2.05, br: -1.7, xl: 0.75, xr: 0.6, el: 0.7, er: 0.85, head: -0.35 };
+const KNEEL = { h: 0.46, z: 0.04, t: -0.5, al: 1.45, bl: -1.55, ar: -0.1, br: -1.5, xl: 1.0, xr: 0.85, el: 0.5, er: 0.6, head: 0.25 };
+const BENT = { h: 0.67, z: 0.08, t: -0.75, al: 0.75, bl: -1.05, ar: 0.2, br: -0.55, xl: 0.95, xr: 0.7, el: 0.35, er: 0.4, head: 0.4 };
+// each step: [seconds to get there, pose, falls under its own weight]
+const getUp = [[0.55, KNEEL], [0.45, BENT], [0.55, STAND]];
+const MOVES = {
+  // knocked backwards: reel, land on your seat, roll onto your back, sit up, kneel, push off
+  back: (hold) => [
+    [0.18, { h: 0.75, z: 0.1, t: 0.35, al: 0.35, bl: -0.45, ar: -0.2, br: -0.3, xl: 1.4, xr: 1.0, el: 0.6, er: 0.9, head: -0.2 }],
+    [0.3, { h: 0.2, z: 0.32, t: 0.55, al: 1.6, bl: -0.6, ar: 1.35, br: -1.0, xl: -0.7, xr: -0.55, el: 0.2, er: 0.25, head: -0.45 }, true],
+    [0.28, { h: 0.17, z: 0.36, t: 1.45, al: 1.62, bl: -0.2, ar: 1.85, br: -1.2, xl: 0.25, xr: 0.6, el: 0.35, er: 0.6, head: -0.15 }, true],
+    [hold, {}],
+    [0.6, FLOOR], ...getUp],
+  // tripped while running: down on the knees, catch yourself on your hands, push back up
+  front: (hold) => [
+    [0.18, { h: 0.73, t: -0.55, al: -0.35, bl: -0.7, ar: 0.6, br: -0.8, xl: 1.3, xr: 1.7, el: 0.4, er: 0.2, head: 0.3 }],
+    [0.22, { h: 0.45, t: -0.85, al: 0.35, bl: -1.9, ar: 0.55, br: -2.0, xl: 1.7, xr: 1.9, el: 0.3, er: 0.3 }, true],
+    [0.18, { h: 0.42, z: 0.15, t: -1.42, al: 0.02, bl: -1.55, ar: 0.1, br: -1.6, xl: 1.42, xr: 1.45, el: 0.05, er: 0.05, head: 0.9 }, true],
+    [hold, { head: 0.3 }],
+    ...getUp],
+  // thrown off balance by the ship, but kept on your feet
+  stagger: () => [
+    [0.22, { h: 0.74, t: -0.28, al: 0.5, bl: -0.8, ar: -0.35, br: -0.35, xl: 0.9, xr: 1.3, el: 0.6, er: 0.4 }],
+    [0.3, { t: 0.18, al: -0.2, bl: -0.35, ar: 0.4, br: -0.55, xl: 1.2, xr: 0.7 }],
+    [0.4, STAND]],
+  rise: () => getUp,
+};
+const read = (p) => {
+  const [a, b, c, d] = p.limbs;
+  return { h: p.torso.position.y, z: p.torso.position.z, t: p.torso.rotation.x, head: p.head.rotation.x, xl: a.joint.rotation.x, el: a.knee.rotation.x, xr: b.joint.rotation.x, er: b.knee.rotation.x, al: c.joint.rotation.x, bl: c.knee.rotation.x, ar: d.joint.rotation.x, br: d.knee.rotation.x };
+};
+function pose(p, q) {
+  p.torso.position.set(0, q.h, q.z); p.torso.rotation.set(q.t, 0, 0); p.head.rotation.set(q.head, 0, 0);
+  const [a, b, c, d] = p.limbs;
+  for (const [l, j, n, out] of [[a, q.xl, q.el, -0.12], [b, q.xr, q.er, 0.12], [c, q.al, q.bl, 0], [d, q.ar, q.br, 0]]) {
+    l.joint.rotation.set(j, 0, out); l.knee.rotation.set(n, 0, 0);
+    if (l.leg) l.joint.position.set(l.x, q.h, q.z);
+  }
+  if (p.skirt) {
+    const lean = (q.al + q.ar) / 2;
+    p.skirt.position.set(0, q.h, q.z); p.skirt.rotation.x = lean * 0.85;
+    // gathered up so the hem never sinks through the deck
+    p.skirt.scale.y = Math.max(0.35, Math.min(1, (q.h + 0.03) / (0.53 * Math.max(0.15, Math.cos(p.skirt.rotation.x)))));
+  }
+}
+// starts a move and returns how long the person is out of action
+export function act(p, name, hold = 0.5) {
+  const steps = MOVES[name](hold);
+  let prev = read(p);
+  p.act = { i: 0, t: 0, steps: steps.map(([dur, q, drop]) => { const from = prev; prev = { ...from, ...q }; return { dur, from, to: prev, drop }; }) };
+  return steps.reduce((sum, s) => sum + s[0], 0);
+}
+function play(p, dt) {
+  const a = p.act;
+  a.t += dt;
+  while (a.i < a.steps.length && a.t >= a.steps[a.i].dur) a.t -= a.steps[a.i++].dur;
+  if (a.i >= a.steps.length) { p.act = null; pose(p, STAND); return; }
+  const { dur, from, to, drop } = a.steps[a.i], k = a.t / dur, e = drop ? k * k : k * k * (3 - 2 * k), q = {};
+  for (const key in to) q[key] = from[key] + (to[key] - from[key]) * e;
+  pose(p, q);
 }
 
 // walk, run, idle and sit, blended so nobody snaps from one pose to the next
@@ -151,6 +218,13 @@ export function animate(p, dt, moving, sitting = false) {
   if (dt && p.last) speed = Math.hypot(g.position.x - p.last.x, g.position.z - p.last.z) / dt;
   if (speed > 15) speed = 0;
   p.last ||= new THREE.Vector3(); p.last.copy(g.position);
+  if (p.act && sitting !== true) { p.pace = p.gait = 0; play(p, dt); return; }
+  p.act = null;
+  // slumped on the deck with their knees drawn up
+  if (sitting === 'floor') { const sob = Math.sin((p.clock += dt) * 1.4); pose(p, { ...FLOOR, t: FLOOR.t + sob * 0.03, head: FLOOR.head + sob * 0.05 }); return; }
+  p.torso.position.z = 0;
+  for (const l of p.limbs) l.joint.position.set(l.x, l.leg ? 0.82 : l.y, 0);
+  if (p.skirt) { p.skirt.position.set(0, 0.82, 0); p.skirt.rotation.x = 0; p.skirt.scale.y = 1; }
   p.pace += (speed - p.pace) * Math.min(1, dt * 6);
   p.clock += dt;
   const go = moving && !sitting, run = go ? Math.max(0, Math.min(1, (p.pace - 2.6) / 2.2)) : 0;
@@ -164,7 +238,6 @@ export function animate(p, dt, moving, sitting = false) {
   p.head.rotation.set(sitting ? 0 : w * (0.03 + run * 0.14) + breath * 0.012, sitting ? 0 : look - p.torso.rotation.y * 0.8, 0);
   const worry = p.habit === 2 ? Math.max(0, Math.sin(p.clock * 0.4) - 0.55) * 2.2 : 0;
   for (const l of p.limbs) {
-    l.joint.position.x = l.x;
     let a, b, z = 0;
     const side = Math.sign(l.x), swing = Math.sin(p.t) * l.phase, lift = Math.max(0, Math.cos(p.t) * l.phase);
     if (sitting) { a = l.leg ? 1.4 : 0.5 + breath * 0.02; b = l.leg ? -1.4 : 0.7; }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { person, animate, weld } from './people.js';
+import { person, animate, weld, act } from './people.js';
 import { makeSky, makeSpray, makePour } from './sky.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -374,7 +374,7 @@ function makeBike() {
 }
 
 /* ---------- level building ---------- */
-let debris = [], lifts = [], npcs = [], escalators = [], L, level = 0, world, solids, ramps, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail;
+let bystanders = [], debris = [], lifts = [], npcs = [], escalators = [], L, level = 0, world, solids, ramps, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail;
 const P = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, warmth: 100, breath: 100, stamina: 100, key: false, belt: false, driving: false };
 const G = { state: 'menu', t: 0, water: -1, rate: RATES.normal, step: 0, saved: 0 };
 
@@ -413,7 +413,7 @@ function carFits(x, z, yaw, y) {
   return Math.abs(floorAt(x, z) - y) <= 0.45 && quad.hull.every(([k, r]) => !solid(x + fx * k, z + fz * k, y, r));
 }
 function knockDown(p, dx, dz, speed) {
-  p.down = 3.2; G.bumps++; rumble(0.7, 220);
+  p.down = act(p.p, 'back', 0.6); G.bumps++; rumble(0.7, 220);
   p.p.g.rotation.y = Math.atan2(dx, dz);
   p.slide = { x: dx * speed * 0.8, z: dz * speed * 0.8 };
   tone(110, 0.25, 'triangle', 0.4, 45); speak('ouch', 1, p.style); say('Careful! You knocked someone down. Slow down near people.', 3);
@@ -426,7 +426,7 @@ function carHits() {
   let stop = false;
   for (const p of [...people, ...npcs, ...crowd]) {
     if (p.state === 'aboard' || p.riding || Math.abs(p.y - quad.y) > 1 || !near(p.x, p.z, 1.05) || !ahead(p.x, p.z)) continue;
-    if (!p.down && speed > 2.2) { const dx = p.x - quad.x, dz = p.z - quad.z, d = Math.hypot(dx, dz) || 1; knockDown(p, dx / d, dz / d, speed); quad.v *= 0.55; }
+    if (!p.down && p.state !== 'gaveup' && speed > 3) { const dx = p.x - quad.x, dz = p.z - quad.z, d = Math.hypot(dx, dz) || 1; knockDown(p, dx / d, dz / d, speed); quad.v *= 0.55; }
     else if (p.state !== 'crowd') stop = true;
   }
   for (const o of debris) {
@@ -469,9 +469,8 @@ function moveNpcs(dt) {
       }
     }
     const sitting = n.state === 'gaveup';
-    g.position.set(n.x, Math.max(n.y - (sitting ? 0.55 : 0), G.water - 1.3) + n.fall * 0.2, n.z);
-    animate(n.p, dt, walking, sitting);
-    if (sitting) g.rotation.x = 0.22;
+    g.position.set(n.x, Math.max(n.y, G.water - (sitting ? 0.7 : 1.3)), n.z);
+    animate(n.p, dt, walking, sitting && 'floor');
   }
 }
 // is there a straight walk from a to b?
@@ -530,6 +529,7 @@ function walk(p, tx, tz, speed, dt) {
 const STRONG = ['man', 'woman', 'oldman'];
 function rouse(n, quiet) {
   npcs.splice(npcs.indexOf(n), 1);
+  if (n.state === 'gaveup') n.down = act(n.p, 'rise');
   people.push(Object.assign(n, { id: 'extra' + people.length, follow: true, state: 'following' }));
   if (!quiet) speak('roused', 0, n.style);
 }
@@ -552,7 +552,8 @@ function companions(dt) {
   G.called = Math.max(0, (G.called || 0) - dt);
   let place = 0;
   for (const p of people) {
-    if (p.state !== 'following' || p.down) continue;
+    if (p.state !== 'following') continue;
+    if (p.down) { p.p.g.position.set(p.x, Math.max(floorAt(p.x, p.z), G.water - 1.3), p.z); animate(p.p, dt, false); continue; }
     const g = p.p.g, gap = Math.hypot(P.x - p.x, P.z - p.z);
     if (P.driving && quad.bike && (p.riding || (gap < 3.5 && !people.some((q) => q.riding)))) {
       p.riding = true; p.task = null; p.x = quad.x + Math.sin(quad.yaw) * 0.75; p.z = quad.z + Math.cos(quad.yaw) * 0.75; p.y = quad.y;
@@ -628,6 +629,7 @@ function siren() {
 function lurch() {
   jolt = 1.4; if (quad && P.driving) quad.shake = 0.3; rumble(1, 900);
   tone(46, 1.4, 'sawtooth', 0.18, 20);
+  for (const c of crowd) if (!c.down && Math.random() < 0.6) c.down = act(c.p, 'stagger');
   // timbers break loose and crash down around you
   for (let i = 0; i < 2; i++) {
     const at = spot(2.5, 12); if (!at) continue;
@@ -669,6 +671,7 @@ function chaos(dt) {
   for (const c of crowd) {
     const g = c.p.g, gap = Math.hypot(c.x - P.x, c.z - P.z), same = Math.abs(c.y - P.y) < 1.2;
     let walking = false;
+    c.down = Math.max(0, c.down - dt);
     if (c.pause > 0) c.pause -= dt;
     else if (!c.down) {
       let dx = c.to[0] - c.x, dz = c.to[1] - c.z, pace = c.speed;
@@ -680,14 +683,13 @@ function chaos(dt) {
       const d = Math.hypot(dx, dz), x = c.x + dx / (d || 1) * pace * dt, z = c.z + dz / (d || 1) * pace * dt;
       if (d > 0.4 && canStand(x, z, c.y, 0.3)) { c.x = x; c.z = z; c.y = floorAt(x, z); g.rotation.y = Math.atan2(-dx, -dz); walking = true; }
       else c.to = spot(0, 80) || c.to;
-      // somebody stumbles now and then
-      if (walking && Math.random() < dt * (jolt > 1 ? 0.5 : 0.015)) c.down = 2.2;
+      // once in a long while somebody running trips, never several at once
+      if (walking && pace > 3.5 && Math.random() < dt * 0.002 && !crowd.some((o) => o.down)) c.down = act(c.p, 'front', 0.5);
       }
-    } else c.down = Math.max(0, c.down - dt);
-    c.fall += ((c.down > 0.7 ? 1 : 0) - c.fall) * Math.min(1, dt * 8);
-    g.position.set(c.x, Math.max(c.y, G.water - 1.3) + c.fall * 0.2, c.z); g.rotation.x = -c.fall * 1.5;
+    }
+    g.position.set(c.x, Math.max(c.y, G.water - 1.3), c.z);
     animate(c.p, dt, walking);
-    if (c.arms && !c.down) c.p.limbs.slice(0, 2).forEach((l, i) => l.joint.rotation.set(2.7 + Math.sin(G.t * 9 + i * 3) * 0.4, 0, 0));
+    if (c.arms && !c.p.act) c.p.limbs.slice(0, 2).forEach((l, i) => l.joint.rotation.set(2.7 + Math.sin(G.t * 9 + i * 3) * 0.4, 0, 0));
   }
   for (const o of planks) {
     if (o.done) continue;
@@ -807,7 +809,7 @@ function helperCars(dt) {
       r.path = null; r.rest = 2;
       if (r.riders.length && L.muster && Math.hypot(r.x - L.muster[0], r.z - L.muster[1]) < 6) {
         // passengers step down at the muster point and wait there
-        r.riders.splice(0).forEach((c, i) => { c.x = L.muster[0] + (i - 0.5) * 0.9; c.z = L.muster[1] + 1.2 + Math.random(); c.y = floorAt(c.x, c.z); c.p.g.position.set(c.x, c.y, c.z); animate(c.p, 0, false); c.p.limbs.forEach((l) => { l.joint.rotation.set(0, 0, 0); l.knee.rotation.set(0, 0, 0); }); });
+        r.riders.splice(0).forEach((c, i) => { c.x = L.muster[0] + (i - 0.5) * 0.9; c.z = L.muster[1] + 1.2 + Math.random(); c.y = floorAt(c.x, c.z); c.p.g.position.set(c.x, c.y, c.z); animate(c.p, 0, false); c.p.limbs.forEach((l) => { l.joint.rotation.set(0, 0, 0); l.knee.rotation.set(0, 0, 0); }); bystanders.push(c.p); });
       }
     }
     for (const w of r.wheels) w.rotation.x -= speed * dt / r.wr;
@@ -968,7 +970,7 @@ function buildLevel(n) {
   level = n; L = LEVELS[n]; reseed();
   if (world) { scene.remove(world); world.traverse((o) => o.geometry?.dispose()); }
   world = new THREE.Group(); scene.add(world);
-  solids = []; lamps = []; items = []; doors = []; people = []; fans = []; quad = null; ceiling = null; seats = []; trail = [];
+  bystanders = []; solids = []; lamps = []; items = []; doors = []; people = []; fans = []; quad = null; ceiling = null; seats = []; trail = [];
   P.key = false; P.driving = false; P.vy = P.vx = P.vz = 0; P.ground = true;
   const batch = new Map();
   const add = (mat, geo) => { (batch.get(mat) || batch.set(mat, []).get(mat)).push(geo); };
@@ -1230,7 +1232,7 @@ function gatherSurvivors(e) {
   for (let i = 0; i < Math.min(G.saved, 14); i++) {
     const a = i / Math.min(G.saved, 14) * Math.PI * 2, p = person(styles[i % 5]);
     p.g.position.set(e.x + Math.cos(a) * 3.4, 0, e.z + 2 + Math.sin(a) * 3.4); p.g.rotation.y = Math.atan2(Math.cos(a), Math.sin(a));
-    animate(p, 0, false); shade(p.g); world.add(p.g);
+    animate(p, 0, false); shade(p.g); world.add(p.g); bystanders.push(p);
   }
 }
 let choosing = null;
@@ -1278,11 +1280,11 @@ function runRescue(dt) {
 /* ---------- moving between decks ---------- */
 // visited decks are kept exactly as you left them
 let decks = {};
-const capture = () => ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, extras, isle, step: G.step, called: G.called, water: G.water, at: G.t, key: P.key });
+const capture = () => ({ bystanders, world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, extras, isle, step: G.step, called: G.called, water: G.water, at: G.t, key: P.key });
 function restore(n) {
   const d = decks[n]; delete decks[n];
   level = n; L = LEVELS[n];
-  ({ world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, extras, isle } = d);
+  ({ bystanders, world, solids, lamps, items, doors, people, fans, quad, rides, ceiling, beacon, seats, trail, lifts, escalators, debris, npcs, crowd, planks, sparks, joltIn, jolt, wail, helpers, rescuers, swimmers, extras, isle } = d);
   G.step = d.step; G.called = d.called; P.key = d.key;
   // the sea kept rising while you were away, but never so far that you cannot wade back
   G.water = Math.min(d.water + G.rate * (L.rise ?? 1) * (G.t - d.at), Math.max(d.water, 1));
@@ -2018,18 +2020,17 @@ function update(dt) {
   });
     moveNpcs(dt);
   for (const p of [...people, ...npcs]) {
-    if (p.state === 'aboard') { p.down = 0; p.fall = 0; p.p.g.rotation.x = 0; continue; }
+    if (p.state === 'aboard') { p.down = 0; continue; }
     p.down = Math.max(0, p.down - dt);
-    p.fall += ((p.down > 0.7 ? 1 : 0) - p.fall) * Math.min(1, dt * (p.down ? 10 : 5));
-    p.p.g.rotation.x = -p.fall * 1.5;
   }
   companions(dt);
   for (const p of people) if (p.state === 'waiting' || p.state === 'saved') {
-    const g = p.p.g; g.position.y = Math.max(floorAt(p.x, p.z), G.water - 1.3) + p.fall * 0.2;
+    const g = p.p.g; g.position.y = Math.max(floorAt(p.x, p.z), G.water - 1.3);
+    animate(p.p, dt, false);
     if (!p.down) g.rotation.y = Math.atan2(g.position.x - P.x, g.position.z - P.z);
-    if (p.state === 'waiting') p.p.limbs[0].joint.rotation.z = -2.6 + Math.sin(G.t * 6) * 0.35;
+    if (p.state === 'waiting' && !p.p.act) p.p.limbs[0].joint.rotation.z = -2.6 + Math.sin(G.t * 6) * 0.35;
   }
-  for (const p of people) if (p.state !== 'waiting') p.p.limbs[0].joint.rotation.z = 0;
+  for (const p of bystanders) animate(p, dt, false);
 
   moveDebris(dt);
   bodies(dt);
