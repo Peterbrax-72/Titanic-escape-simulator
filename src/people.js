@@ -212,7 +212,8 @@ function play(p, dt) {
 }
 
 // walk, run, idle and sit, blended so nobody snaps from one pose to the next
-export function animate(p, dt, moving, sitting = false) {
+// air: your upward speed while off the ground, otherwise leave it out
+export function animate(p, dt, moving, sitting = false, air) {
   const g = p.g, k = dt ? 1 - Math.exp(-14 * dt) : 1;
   let speed = 0;
   if (dt && p.last) speed = Math.hypot(g.position.x - p.last.x, g.position.z - p.last.z) / dt;
@@ -232,7 +233,7 @@ export function animate(p, dt, moving, sitting = false) {
   if (go) p.t += dt * (7.2 + run * 3.6 + Math.min(p.pace, 3) * 0.35);
   const w = p.gait, s = Math.sin(p.t), breath = Math.sin(p.clock * 1.9);
   p.torso.position.y = 0.82 + (sitting ? 0 : w * Math.abs(Math.cos(p.t)) * (0.022 + run * 0.035) - w * 0.012 + (1 - w) * breath * 0.004);
-  p.torso.rotation.set(sitting ? 0 : -w * (0.05 + run * 0.22), sitting ? 0 : s * w * (0.09 + run * 0.07), sitting ? 0 : Math.cos(p.t) * w * 0.025);
+  p.torso.rotation.set(sitting ? 0 : air !== undefined ? -0.14 : -w * (0.05 + run * 0.22), sitting ? 0 : s * w * (0.09 + run * 0.07), sitting ? 0 : Math.cos(p.t) * w * 0.025);
   // glance about when standing still, keep the eyes forward when hurrying
   const look = (1 - w) * Math.sin(p.clock * 0.53 + p.habit) * Math.sin(p.clock * 0.31) * 0.9;
   p.head.rotation.set(sitting ? 0 : w * (0.03 + run * 0.14) + breath * 0.012, sitting ? 0 : look - p.torso.rotation.y * 0.8, 0);
@@ -241,10 +242,16 @@ export function animate(p, dt, moving, sitting = false) {
     let a, b, z = 0;
     const side = Math.sign(l.x), swing = Math.sin(p.t) * l.phase, lift = Math.max(0, Math.cos(p.t) * l.phase);
     if (sitting) { a = l.leg ? 1.4 : 0.5 + breath * 0.02; b = l.leg ? -1.4 : 0.7; }
+    else if (air !== undefined) {
+      // spring with the knees drawn up and arms swung forward, then reach for the deck
+      const up = Math.max(0, Math.min(1, air / 4 + 0.35)), lead = l.phase > 0 === l.leg;
+      if (l.leg) { a = lead ? 0.3 + up * 0.75 : 0.1 + up * 0.15; b = -(lead ? 0.4 + up * 1.05 : 0.25 + up * 0.85); }
+      else { a = 0.45 + up * 0.55; b = 0.45 + up * 0.25; z = side * (0.45 - up * 0.3); }
+    }
     else if (l.leg) { a = w * (swing * (0.55 + run * 0.35) + run * 0.12); b = -w * (lift * (1.05 + run * 0.7) + 0.06 + run * 0.1) - (1 - w) * 0.02; }
     else {
-      a = w * swing * (0.45 + run * 0.6) + (1 - w) * (0.04 + breath * 0.015);
-      b = w * (0.3 + run * 1.15 + Math.max(0, swing) * 0.35) + (1 - w) * 0.16;
+      a = w * (swing * (0.4 + run * 0.35) - run * 0.15) + (1 - w) * (0.04 + breath * 0.015);
+      b = w * (0.3 + run * 0.95 + Math.max(0, swing) * 0.2) + (1 - w) * 0.16;
       z = side * (0.07 + (1 - w) * breath * 0.008);
       // some folk fidget: a hand to the face, or hands held together
       if (w < 0.5 && l.x < 0 && worry) { a += worry * 0.95; b += worry * 1.9; z -= worry * 0.12 * side; }

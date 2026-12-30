@@ -605,7 +605,7 @@ function buildChaos() {
     const at = spot(5, 80); if (!at) continue;
     const style = styles[i % styles.length], p = person(style), y = floorAt(...at);
     p.g.rotation.order = 'YXZ'; p.g.position.set(at[0], y, at[1]); shade(p.g); world.add(p.g);
-    crowd.push({ p, style, x: at[0], z: at[1], y, to: at, down: 0, fall: 0, speed: 3 + Math.random() * 2, arms: i % 3 === 0, state: 'crowd' });
+    crowd.push({ p, style, x: at[0], z: at[1], y, to: at, down: 0, fall: 0, speed: 3 + Math.random() * 2, state: 'crowd' });
   }
   const g = new THREE.BufferGeometry(), a = new Float32Array(SPARKS * 3).fill(-99);
   g.setAttribute('position', new THREE.BufferAttribute(a, 3));
@@ -689,7 +689,6 @@ function chaos(dt) {
     }
     g.position.set(c.x, Math.max(c.y, G.water - 1.3), c.z);
     animate(c.p, dt, walking);
-    if (c.arms && !c.p.act) c.p.limbs.slice(0, 2).forEach((l, i) => l.joint.rotation.set(2.7 + Math.sin(G.t * 9 + i * 3) * 0.4, 0, 0));
   }
   for (const o of planks) {
     if (o.done) continue;
@@ -2000,7 +1999,7 @@ function update(dt) {
   me.g.rotation.y = P.driving ? quad.yaw : P.yaw; lifebelt.visible = P.belt;
   if (!P.driving) me.g.rotation.set(0, P.yaw, 0);
   sprinting = run && !P.driving; moved = moving;
-  animate(me, dt, moving, P.driving);
+  animate(me, dt, moving, P.driving, !P.ground && !P.driving && depth <= 1.2 ? P.vy : undefined);
   if (P.driving && !quad.boat) ride(me, quad);
   if (!P.driving && depth > 1.2) {
     // out of your depth: lean into it, arms sweeping and legs kicking
@@ -2012,7 +2011,6 @@ function update(dt) {
       l.knee.rotation.x = l.leg ? -0.45 - Math.sin(beat + l.phase * 1.57) * 0.3 : 0.4;
     });
   }
-  if (!P.ground && !P.driving) me.limbs.forEach((l) => (l.joint.rotation.x = l.leg ? 0.7 * l.phase : -2.2));
   if (P.driving && !quad.boat) seats.forEach((p, i) => {
     const at = new THREE.Vector3(...quad.slots[i]).applyMatrix4(quad.g.matrixWorld);
     p.x = at.x; p.z = at.z; p.y = quad.y;
