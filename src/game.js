@@ -346,9 +346,10 @@ function giveWay(p, dt) {
   const a = p.aside; if (!a) return false;
   if ((a.t -= dt) <= 0 || p.down) { p.aside = null; return false; }
   const x = p.x + a.x * 4.5 * dt, z = p.z + a.z * 4.5 * dt;
-  if (canStand(x, z, p.y, 0.3)) { p.x = x; p.z = z; p.y = floorAt(x, z); p.p.g.rotation.y = Math.atan2(-a.x, -a.z); }
-  else { a.x = -a.x; a.z = -a.z; }
-  return true;
+  if (canStand(x, z, p.y, 0.3)) { p.x = x; p.z = z; p.y = floorAt(x, z); p.p.g.rotation.y = Math.atan2(-a.x, -a.z); return true; }
+  // try the other side once; boxed in on both, carry on the way they were going
+  if (a.turned) p.aside = null; else { a.turned = true; a.x = -a.x; a.z = -a.z; }
+  return false;
 }
 function makeBike() {
   const g = new THREE.Group(), body = new THREE.Group(), wheels = [], steer = [];
@@ -679,10 +680,16 @@ function chaos(dt) {
       if (giveWay(c, dt)) walking = true;
       else {
       if (speed > 1 && same && gap < 4) { const side = Math.sign((c.x - P.x) * Math.cos(quad.yaw) - (c.z - P.z) * Math.sin(quad.yaw)) || 1; dx = Math.cos(quad.yaw) * side; dz = -Math.sin(quad.yaw) * side; pace = 5.5; }
-      else if (!P.driving && same && gap < 0.8) { dx = c.x - P.x; dz = c.z - P.z; }
+      else if (!P.driving && same && gap < 1.5 && (P.x - c.x) * dx + (P.z - c.z) * dz > 0) {
+        // you are in the way: go round you, on whichever side is nearer their path
+        const ux = (c.x - P.x) / (gap || 1), uz = (c.z - P.z) / (gap || 1), side = -uz * dx + ux * dz < 0 ? -1 : 1, out = gap < 0.8 ? 1 : 0.25;
+        dx = -uz * side + ux * out; dz = ux * side + uz * out;
+      }
       const d = Math.hypot(dx, dz), x = c.x + dx / (d || 1) * pace * dt, z = c.z + dz / (d || 1) * pace * dt;
       if (d > 0.4 && canStand(x, z, c.y, 0.3)) { c.x = x; c.z = z; c.y = floorAt(x, z); g.rotation.y = Math.atan2(-dx, -dz); walking = true; }
       else c.to = spot(0, 80) || c.to;
+      // getting nowhere: head somewhere else
+      if (c.p.stall > 0.8) { c.to = spot(3, 80) || c.to; c.p.stall = 0.4; }
       // once in a long while somebody running trips, never several at once
       if (walking && pace > 3.5 && Math.random() < dt * 0.002 && !crowd.some((o) => o.down)) c.down = act(c.p, 'front', 0.5);
       }
@@ -799,7 +806,7 @@ function helperCars(dt) {
       const step = Math.min(d, speed * dt);
       if (d > 0.01) { r.x += dx / d * step; r.z += dz / d * step; r.y = floorAt(r.x, r.z); }
       if (d < 0.4) r.path.shift();
-      for (const c of crowd) if (!c.rode && Math.hypot(c.x - r.x, c.z - r.z) < 1.6) { c.aside = { x: -fz, z: fx, t: 0.5 }; }
+      for (const c of crowd) if (!c.rode && !c.aside && Math.hypot(c.x - r.x, c.z - r.z) < 1.6) { c.aside = { x: -fz, z: fx, t: 0.5 }; }
       const c = r.fare;
       if (c && Math.hypot(c.x - r.x, c.z - r.z) < 14) c.pause = 0.5;
       if (c && !full && Math.hypot(c.x - r.x, c.z - r.z) < 2.6) { c.rode = true; r.riders.push(c); crowd.splice(crowd.indexOf(c), 1); r.path = null; r.rest = 1.5; }

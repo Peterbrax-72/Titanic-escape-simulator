@@ -228,7 +228,11 @@ export function animate(p, dt, moving, sitting = false, air) {
   if (p.skirt) { p.skirt.position.set(0, 0.82, 0); p.skirt.rotation.x = 0; p.skirt.scale.y = 1; }
   p.pace += (speed - p.pace) * Math.min(1, dt * 6);
   p.clock += dt;
-  const go = moving && !sitting, run = go ? Math.max(0, Math.min(1, (p.pace - 2.6) / 2.2)) : 0;
+  // legs only work when the person is really getting somewhere, never running on the spot
+  if (!p.anchor) p.anchor = g.position.clone();
+  if (Math.hypot(g.position.x - p.anchor.x, g.position.z - p.anchor.z) > 0.3) { p.anchor.copy(g.position); p.stall = 0; }
+  else p.stall = (p.stall || 0) + dt;
+  const go = moving && !sitting && (air !== undefined || (p.stall || 0) < 0.4), run = go ? Math.max(0, Math.min(1, (p.pace - 2.6) / 2.2)) : 0;
   p.gait += ((go ? 1 : 0) - p.gait) * (dt ? Math.min(1, dt * 8) : 1);
   if (go) p.t += dt * (7.2 + run * 3.6 + Math.min(p.pace, 3) * 0.35);
   const w = p.gait, s = Math.sin(p.t), breath = Math.sin(p.clock * 1.9);
