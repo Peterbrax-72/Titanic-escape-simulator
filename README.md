@@ -1,11 +1,11 @@
 # The SS Meridian Escape (Microsoft Store)
 
 ## Build the MSIX
-1. In Partner Center, open your product, go to Product management > Manage app names, and reserve **The SS Meridian Escape**.
+1. The Partner Center product is **The ss meridian escape** (Store ID 9NTJ5T52TMPT).
 2. Create a GitHub repository and push this folder to it.
-3. The Store identity is already filled in (`store/build-msix.ps1`). If the reserved name is not
-   "The SS Meridian Escape", add a repository variable `MSIX_DISPLAY_NAME` with the exact reserved name
-   (Settings > Secrets and variables > Actions > Variables).
+3. The Store identity is already filled in (`store/build-msix.ps1`). The package name must be exactly a
+   name reserved in Partner Center. To use another reserved spelling, add a repository variable
+   `MSIX_DISPLAY_NAME` (Settings > Secrets and variables > Actions > Variables).
 4. Actions > **Windows MSIX** > Run workflow. Download the artifact and unzip it.
 5. Upload the `.msix` (not the zip) in Partner Center. It is unsigned on purpose; Microsoft signs it.
 

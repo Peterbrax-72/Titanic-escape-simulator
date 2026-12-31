@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "The SS Meridian Escape",
-  "version": "2.2.5",
-  "identifier": "com.pinchezmedia254.titanicescapesurvival",
+  "version": "2.2.6",
+  "identifier": "com.pinchezmedia254.thessmeridianescape",
   "build": { "frontendDist": "../ui", "beforeBuildCommand": "npm run ui" },
   "app": {
     "withGlobalTauri": true,

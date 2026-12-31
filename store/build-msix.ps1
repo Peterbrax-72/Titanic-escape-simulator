@@ -5,11 +5,11 @@ $root = Split-Path $PSScriptRoot -Parent
 # Store identity from Partner Center > Product identity (public values, they ship inside the package).
 # A repository variable with the same name overrides any of them.
 function Pick($value, $default) { if ($value) { $value } else { $default } }
-$name = Pick $env:MSIX_IDENTITY_NAME 'Pinchezmedia254.Titanicescapesurvival'
+$name = Pick $env:MSIX_IDENTITY_NAME 'Pinchezmedia254.Thessmeridianescape'
 $publisher = Pick $env:MSIX_PUBLISHER 'CN=7C4B5718-ABC5-44CF-90A7-C6509421DA7E'
 $display = Pick $env:MSIX_PUBLISHER_DISPLAY 'Pinchezmedia254'
 # must be exactly a name reserved in Partner Center
-$title = Pick $env:MSIX_DISPLAY_NAME 'The SS Meridian Escape'
+$title = Pick $env:MSIX_DISPLAY_NAME 'The ss meridian escape'
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version + '.0'
 $exe = "$root/src-tauri/target/release/ss-meridian-escape.exe"
 if (-not (Test-Path $exe)) { throw "Missing $exe. Run: npx tauri build --no-bundle" }

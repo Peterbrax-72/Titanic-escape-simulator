@@ -3025,7 +3025,7 @@ dependencies = [
 
 [[package]]
 name = "ss-meridian-escape"
-version = "2.2.5"
+version = "2.2.6"
 dependencies = [
  "tauri",
  "tauri-build",
