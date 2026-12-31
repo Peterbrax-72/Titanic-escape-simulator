@@ -1,6 +1,6 @@
 {
-  "name": "titanic-escape-survival",
-  "version": "2.2.4",
+  "name": "ss-meridian-escape",
+  "version": "2.2.5",
   "private": true,
   "type": "module",
   "scripts": {

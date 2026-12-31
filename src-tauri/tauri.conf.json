@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Titanic Escape Survival",
-  "version": "2.2.4",
+  "productName": "The SS Meridian Escape",
+  "version": "2.2.5",
   "identifier": "com.pinchezmedia254.titanicescapesurvival",
   "build": { "frontendDist": "../ui", "beforeBuildCommand": "npm run ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Titanic Escape Survival", "width": 1280, "height": 720, "minWidth": 900, "minHeight": 560, "maximized": true, "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required" }],
+    "windows": [{ "title": "The SS Meridian Escape", "width": 1280, "height": 720, "minWidth": 900, "minHeight": 560, "maximized": true, "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required" }],
     "security": { "csp": null }
   },
   "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }

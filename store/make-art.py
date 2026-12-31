@@ -64,9 +64,8 @@ def art(w, h, title=False):
     if title:
         d = ImageDraw.Draw(im)
         px = int(min(w * .072, h * .085))
-        for i, line in enumerate(('TITANIC', 'ESCAPE SURVIVAL')):
-            f = font(px * 2 if i == 0 else px)
-            d.text((w / 2, h * .08 + i * px * 1.9), line, font=f, fill=BRASS, anchor='ma', stroke_width=max(1, px // 18), stroke_fill=HULL)
+        for line, y, k in (('THE SS', 0, .8), ('MERIDIAN', .9, 1.75), ('ESCAPE', 2.75, 1.05)):
+            d.text((w / 2, h * .035 + y * px), line, font=font(int(px * k)), fill=BRASS, anchor='ma', stroke_width=max(1, px // 18), stroke_fill=HULL)
     return im
 
 icon = scene().convert("RGBA")
@@ -86,8 +85,8 @@ for y in range(240):
     ImageDraw.Draw(fade).line([(0, y), (1440, y)], fill=int(255 * y / 240))
 poster.paste(whole, (0, 610), fade)
 pen = ImageDraw.Draw(poster)
-for i, (line, px) in enumerate((('TITANIC', 210), ('ESCAPE SURVIVAL', 105))):
-    pen.text((720, 170 + i * 250), line, font=font(px), fill=BRASS, anchor='ma', stroke_width=6, stroke_fill=HULL)
+for line, y, px in (('THE SS', 110, 100), ('MERIDIAN', 230, 200), ('ESCAPE', 470, 130)):
+    pen.text((720, y), line, font=font(px), fill=BRASS, anchor='ma', stroke_width=6, stroke_fill=HULL)
 poster.save('store/listing/poster-1440x2160.png')
 # Microsoft asks for no lettering on the wide art
 art(1920, 1080).save('store/listing/hero-1920x1080.png')

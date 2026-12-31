@@ -3,5 +3,5 @@
 fn main() {
     tauri::Builder::default()
         .run(tauri::generate_context!())
-        .expect("failed to start Titanic Escape Survival");
+        .expect("failed to start The SS Meridian Escape");
 }

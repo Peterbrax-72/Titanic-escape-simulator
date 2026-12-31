@@ -9,9 +9,9 @@ $name = Pick $env:MSIX_IDENTITY_NAME 'Pinchezmedia254.Titanicescapesurvival'
 $publisher = Pick $env:MSIX_PUBLISHER 'CN=7C4B5718-ABC5-44CF-90A7-C6509421DA7E'
 $display = Pick $env:MSIX_PUBLISHER_DISPLAY 'Pinchezmedia254'
 # must be exactly a name reserved in Partner Center
-$title = Pick $env:MSIX_DISPLAY_NAME 'Titanic Escape Survival'
+$title = Pick $env:MSIX_DISPLAY_NAME 'The SS Meridian Escape'
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version + '.0'
-$exe = "$root/src-tauri/target/release/titanic-escape.exe"
+$exe = "$root/src-tauri/target/release/ss-meridian-escape.exe"
 if (-not (Test-Path $exe)) { throw "Missing $exe. Run: npx tauri build --no-bundle" }
 
 $stage = "$root/out/stage"
@@ -39,7 +39,7 @@ if ($LASTEXITCODE) { throw 'makepri createconfig failed' }
 & "$kit\makepri.exe" new /pr $stage /cf "$root/out/priconfig.xml" /mn "$stage/AppxManifest.xml" /of "$stage/resources.pri" /o
 if ($LASTEXITCODE) { throw 'makepri new failed' }
 
-$msix = "$root/out/TitanicEscapeSurvival_${version}_x64.msix"
+$msix = "$root/out/SSMeridianEscape_${version}_x64.msix"
 & $sdk.FullName pack /d $stage /p $msix /o
 if ($LASTEXITCODE) { throw 'makeappx pack failed' }
 Write-Host "Built $msix"

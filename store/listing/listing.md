@@ -1,13 +1,13 @@
-# Titanic Escape Survival: Partner Center text
+# The SS Meridian Escape: Partner Center text
 
 ## Product name
-Titanic Escape Survival
+The SS Meridian Escape
 
 ## Short description
 Escape the sinking SS Meridian, lead your survivors to an island and call for rescue.
 
 ## Description
-Titanic Escape Survival is a 3D survival adventure aboard the SS Meridian, a fictional luxury liner rammed during a storm.
+The SS Meridian Escape is a 3D survival adventure aboard the SS Meridian, a fictional luxury liner rammed during a storm.
 
 You are Rowan Hale, a junior crew member. Climb out of the flooding decks, find missing passengers, reunite families and help people into the lifeboats. Cross the storm sea, make camp on a remote island and find a way to call for help. What you choose and who you save decide how it ends.
 
@@ -38,7 +38,7 @@ rescue adventure
 sinking ship
 island survival
 disaster game
-titanic
+lifeboat
 
 ## Screenshot captions
 1. The SS Meridian is rammed in the storm

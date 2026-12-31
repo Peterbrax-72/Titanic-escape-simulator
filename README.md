@@ -1,10 +1,10 @@
-# Titanic Escape Survival (Microsoft Store)
+# The SS Meridian Escape (Microsoft Store)
 
 ## Build the MSIX
-1. In Partner Center, create a new product (MSIX app) and reserve the name **Titanic Escape Survival**.
+1. In Partner Center, open your product, go to Product management > Manage app names, and reserve **The SS Meridian Escape**.
 2. Create a GitHub repository and push this folder to it.
 3. The Store identity is already filled in (`store/build-msix.ps1`). If the reserved name is not
-   "Titanic Escape Survival", add a repository variable `MSIX_DISPLAY_NAME` with the exact reserved name
+   "The SS Meridian Escape", add a repository variable `MSIX_DISPLAY_NAME` with the exact reserved name
    (Settings > Secrets and variables > Actions > Variables).
 4. Actions > **Windows MSIX** > Run workflow. Download the artifact and unzip it.
 5. Upload the `.msix` (not the zip) in Partner Center. It is unsigned on purpose; Microsoft signs it.
